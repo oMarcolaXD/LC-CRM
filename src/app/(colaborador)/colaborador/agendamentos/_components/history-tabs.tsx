@@ -23,11 +23,13 @@ type Period = "week" | "month" | "all"
 
 interface HistoryTabsProps {
   items: HistoryItem[]
+  /** Com filtro de professor/matéria/data, começa mostrando tudo. */
+  filtrado?: boolean
 }
 
-export function HistoryTabs({ items }: HistoryTabsProps) {
+export function HistoryTabs({ items, filtrado = false }: HistoryTabsProps) {
   const [tab, setTab]       = useState<"APPROVED" | "REJECTED">("APPROVED")
-  const [period, setPeriod] = useState<Period>("week")
+  const [period, setPeriod] = useState<Period>(filtrado ? "all" : "week")
 
   const now = new Date()
   const filtered = items.filter((item) => {

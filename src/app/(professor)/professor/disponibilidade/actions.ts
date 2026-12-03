@@ -5,12 +5,20 @@ import { auth }          from "@/lib/auth"
 import { revalidatePath } from "next/cache"
 import type { Availability } from "@/lib/availability"
 
-export async function saveAvailabilityAction(availability: Availability) {
+/**
+ * Salva a disponibilidade. Sem `teacherId`, é o próprio professor logado.
+ * Com `teacherId`, é a equipe (admin/colaborador) editando a de um professor.
+ */
+export async function saveAvailabilityAction(availability: Availability, teacherId?: string) {
   const session = await auth()
   if (!session?.user) throw new Error("Sem permissão")
 
+  if (teacherId && !["ADMIN", "COLLABORATOR"].includes(session.user.role)) {
+    throw new Error("Sem permissão")
+  }
+
   const teacher = await prisma.teacher.findFirst({
-    where: { userId: session.user.id },
+    where: teacherId ? { id: teacherId } : { userId: session.user.id },
   })
   if (!teacher) throw new Error("Perfil de professor não encontrado")
 
@@ -19,4 +27,6 @@ export async function saveAvailabilityAction(availability: Availability) {
     data:  { availability: availability as object },
   })
   revalidatePath("/professor/disponibilidade")
+  revalidatePath(`/colaborador/professores/${teacher.id}`)
+  revalidatePath(`/admin/professores/${teacher.id}`)
 }

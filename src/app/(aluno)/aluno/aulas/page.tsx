@@ -11,7 +11,6 @@ import { HistoryPagination } from "@/components/shared/history-pagination"
 import { LessonSelfActions } from "./_components/lesson-self-actions"
 import { CalendarDays, Clock, MapPin, Monitor, Star, BookOpen, Users } from "lucide-react"
 import { aulasDeMinutos, fmtAulas, AULA_PACOTE_WHERE, AULAO_WHERE } from "@/lib/lessons"
-import { format }         from "date-fns"
 import { ptBR }           from "date-fns/locale"
 import { formatBR, nowBrazil } from "@/lib/datetime"
 
@@ -162,10 +161,10 @@ export default async function AulasPage({ searchParams }: AulasPageProps) {
                     {/* Data */}
                     <div className="shrink-0 w-14 text-center">
                       <p className="text-xl font-bold font-sub text-primary leading-none">
-                        {format(lesson.scheduledAt, "dd")}
+                        {formatBR(lesson.scheduledAt, "dd")}
                       </p>
                       <p className="text-xs text-muted-foreground uppercase">
-                        {format(lesson.scheduledAt, "MMM", { locale: ptBR })}
+                        {formatBR(lesson.scheduledAt, "MMM", { locale: ptBR })}
                       </p>
                       <p className="text-xs text-muted-foreground">
                         {formatBR(lesson.scheduledAt, "HH:mm")}

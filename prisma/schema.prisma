@@ -84,6 +84,13 @@ enum CourseStatus {
   CANCELLED
 }
 
+/// Situação do aluno na escola. Independe do login (aluno quase nunca tem conta).
+enum StudentStatus {
+  ACTIVE    // estuda com a gente
+  GRADUATED // terminou o 3º EM na virada do ano — fica na área "Formados" até alguém decidir
+  FORMER    // ex-aluno
+}
+
 enum EducationLevel {
   EF2 // Fundamental 2 (6º–9º ano)
   EM // Ensino Médio
@@ -168,8 +175,11 @@ model Student {
   guardian       Guardian?       @relation(fields: [guardianId], references: [id])
   notes          String?
   tags           String[]
+  status          StudentStatus  @default(ACTIVE)
+  statusChangedAt DateTime?
   createdAt      DateTime        @default(now())
 
+  gradeHistory   StudentGradeHistory[]
   packages       LessonPackage[]
   participations LessonParticipant[]
   requests       LessonRequest[]
@@ -179,7 +189,38 @@ model Student {
   enrollments    CourseEnrollment[]
   canteenSales   CanteenSale[]
 
+  @@index([status])
   @@map("students")
+}
+
+/// Série em que o aluno estava em cada ano letivo. Gravada na virada do ano
+/// (ex.: year 2026, grade "9º EF") — é o que permite achar depois "quem saiu
+/// do 9º ano em 2026" ou "quem se formou em 2026".
+model StudentGradeHistory {
+  id        String   @id @default(cuid())
+  studentId String
+  student   Student  @relation(fields: [studentId], references: [id], onDelete: Cascade)
+  year      Int
+  grade     String
+  createdAt DateTime @default(now())
+
+  @@unique([studentId, year])
+  @@index([year, grade])
+  @@map("student_grade_history")
+}
+
+/// Uma virada de ano letivo já aplicada (fromYear 2026 = virada 2026 → 2027).
+/// Impede aplicar a mesma virada duas vezes.
+model SchoolYearRollover {
+  id          String   @id @default(cuid())
+  fromYear    Int      @unique
+  appliedAt   DateTime @default(now())
+  appliedById String?
+  promoted    Int      // avançaram de série
+  graduated   Int      // saíram do 3º EM → Formados
+  kept        Int      // ficaram na mesma série (repetiram)
+
+  @@map("school_year_rollovers")
 }
 
 // ─── Cantina ──────────────────────────────────────────────────────────────────

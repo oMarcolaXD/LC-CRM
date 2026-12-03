@@ -57,8 +57,8 @@ export function ChangelogModal({ shouldShow, userRole, lastSeenVersion }: Change
         </DialogHeader>
 
         <div className="space-y-5 py-2 overflow-y-auto flex-1 pr-1">
-          {visibleEntries.map((entry) => (
-            <div key={entry.version} className="space-y-2">
+          {visibleEntries.map((entry, idx) => (
+            <div key={`${entry.version}-${idx}`} className="space-y-2">
               <div className="flex items-center gap-2">
                 <Badge variant="outline" className="font-mono text-xs border-primary/40 text-primary">
                   v{entry.version}

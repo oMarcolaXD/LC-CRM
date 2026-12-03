@@ -315,7 +315,8 @@ export default async function StudentDetailPage({ params, searchParams }: Props)
   // We show ← / → without exact index to avoid the full-table-scan
   const BASE_PATH = "/colaborador/alunos"
 
-  const isInactive = student.user?.active === false
+  const isInactive  = student.status === "FORMER" || student.user?.active === false
+  const isGraduated = student.status === "GRADUATED"
 
   return (
     <div className="space-y-4">
@@ -393,6 +394,15 @@ export default async function StudentDetailPage({ params, searchParams }: Props)
                   Ex-aluno
                 </span>
               )}
+              {isGraduated && (
+                <Link
+                  href={`${BASE_PATH}?status=formados`}
+                  className="text-xs font-medium px-2 py-0.5 rounded-full bg-amber-100 text-amber-800 border border-amber-300"
+                  title="Terminou o 3º EM — decidir em Alunos › Formados"
+                >
+                  Formado
+                </Link>
+              )}
               {turmasAtivas.length > 0 && (
                 <span className="text-xs font-medium px-2 py-0.5 rounded-full bg-violet-100 text-violet-700 dark:bg-violet-900/40 dark:text-violet-400">
                   Acompanhamento
@@ -454,7 +464,7 @@ export default async function StudentDetailPage({ params, searchParams }: Props)
                 school: student.school,
                 notes:  student.notes,
                 tags:   student.tags,
-                active: student.user?.active ?? true,
+                active: !isInactive,
                 user:   student.user ? { email: student.user.email ?? null } : null,
               }}
               guardian={guardian && guardianUser
@@ -555,7 +565,7 @@ export default async function StudentDetailPage({ params, searchParams }: Props)
           {nextLesson ? (
             <>
               <p className="text-sm font-semibold leading-tight">
-                {format(nextLesson.scheduledAt, "dd/MM", { locale: ptBR })}
+                {formatBR(nextLesson.scheduledAt, "dd/MM")}
                 {" · "}
                 {formatBR(nextLesson.scheduledAt, "HH:mm")}
               </p>
@@ -855,10 +865,11 @@ export default async function StudentDetailPage({ params, searchParams }: Props)
                               <span className={`text-xs font-medium px-1.5 py-0.5 rounded border ${LESSON_STATUS[l.status as keyof typeof LESSON_STATUS]?.cls ?? ""}`}>
                                 {LESSON_STATUS[l.status as keyof typeof LESSON_STATUS]?.label ?? l.status}
                               </span>
-                              <EditLessonDialog
+                              {/* Aula cancelada não se edita: fica só no histórico */}
+                              {l.status !== "CANCELLED" && <EditLessonDialog
                                 lesson={{
                                   id:            l.id,
-                                  date:          format(l.scheduledAt, "yyyy-MM-dd"),
+                                  date:          formatBR(l.scheduledAt, "yyyy-MM-dd"),
                                   time:          formatBR(l.scheduledAt, "HH:mm"),
                                   status:        l.status,
                                   teacherId:     l.teacher?.id ?? "",
@@ -871,9 +882,9 @@ export default async function StudentDetailPage({ params, searchParams }: Props)
                                 }}
                                 studentId={id}
                                 teachers={teachersForDialog}
-                              />
+                              />}
                               {isAdmin && <DeleteLessonButton lessonId={l.id} />}
-                              {!isAdmin && <RequestCancellationButton lessonId={l.id} />}
+                              {!isAdmin && l.status !== "CANCELLED" && <RequestCancellationButton lessonId={l.id} />}
                             </div>
                           </td>
                         </tr>

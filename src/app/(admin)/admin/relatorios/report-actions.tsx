@@ -11,6 +11,7 @@ import { Button, buttonVariants } from "@/components/ui/button"
 /** Aba atual → nome do relatório aceito pela rota de export. */
 const REPORT_BY_PATH: Record<string, string> = {
   "/admin/relatorios":             "resumo",
+  "/admin/relatorios/ano":         "ano",
   "/admin/relatorios/receita":     "receita",
   "/admin/relatorios/dre":         "dre",
   "/admin/relatorios/caixa":       "caixa",

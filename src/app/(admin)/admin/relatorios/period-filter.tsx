@@ -78,6 +78,9 @@ export function PeriodFilter() {
       ? `${format(de, "dd/MM/yy")} – ${format(ate ?? de, "dd/MM/yy")}`
       : "Personalizado"
 
+  // O Resumo do Ano tem o seu próprio seletor de ano.
+  if (pathname === "/admin/relatorios/ano") return null
+
   return (
     <div className="flex flex-wrap items-center gap-2 print:hidden">
       <div className="flex items-center gap-[3px] overflow-x-auto rounded-[9px] border border-border bg-card p-[3px]">

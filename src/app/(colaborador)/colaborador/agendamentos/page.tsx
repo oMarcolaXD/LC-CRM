@@ -4,6 +4,8 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 import { Badge }        from "@/components/ui/badge"
 import { ClipboardList, CheckCircle2 } from "lucide-react"
 import { startOfWeek, startOfDay, endOfDay, isToday, isTomorrow } from "date-fns"
+import type { Prisma }  from "@prisma/client"
+import { parseBrazilDateTime, formatBR } from "@/lib/datetime"
 import { format }       from "date-fns"
 import { ptBR }         from "date-fns/locale"
 import { RequestsStats } from "./_components/requests-stats"
@@ -26,16 +28,23 @@ export default async function AgendamentosPage({ searchParams }: PageProps) {
   const now       = new Date()
   const weekStart = startOfWeek(now, { weekStartsOn: 0 })
 
-  // ── Filtro de pendentes ─────────────────────────────────────────────────────
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  const pendingWhere: any = { status: "PENDING" }
-  if (teacher)  pendingWhere.teacherId = teacher
-  if (subject)  pendingWhere.subjectId = subject
-  if (dateFrom || dateTo) {
-    pendingWhere.preferredAt = {}
-    if (dateFrom) pendingWhere.preferredAt.gte = startOfDay(new Date(dateFrom))
-    if (dateTo)   pendingWhere.preferredAt.lte = endOfDay(new Date(dateTo))
+  // ── Filtros ─────────────────────────────────────────────────────────────────
+  // Valem para tudo na tela: pendentes, histórico e contadores. (Antes só
+  // filtravam as pendentes, e quem filtrava um professor sem pendência não via
+  // nada.) As datas são dias de Brasília, não UTC.
+  const filtro: Prisma.LessonRequestWhereInput = {}
+  if (teacher) filtro.teacherId = teacher
+  if (subject) filtro.subjectId = subject
+  const dia = (v?: string) => (v && /^\d{4}-\d{2}-\d{2}$/.test(v) ? v : undefined)
+  const de  = dia(dateFrom)
+  const ate = dia(dateTo)
+  if (de || ate) {
+    filtro.preferredAt = {
+      ...(de  ? { gte: parseBrazilDateTime(de,  "00:00") } : {}),
+      ...(ate ? { lte: new Date(parseBrazilDateTime(ate, "23:59").getTime() + 59_999) } : {}),
+    }
   }
+  const pendingWhere: Prisma.LessonRequestWhereInput = { ...filtro, status: "PENDING" }
 
   // ── Queries paralelas ───────────────────────────────────────────────────────
   const [
@@ -63,7 +72,7 @@ export default async function AgendamentosPage({ searchParams }: PageProps) {
       orderBy: { preferredAt: "asc" },
     }),
     prisma.lessonRequest.findMany({
-      where:   { status: { in: ["APPROVED", "REJECTED"] } },
+      where:   { ...filtro, status: { in: ["APPROVED", "REJECTED"] } },
       include: {
         student: { include: { user: true, guardian: { include: { user: true } } } },
         teacher: { include: { user: true } },
@@ -72,9 +81,9 @@ export default async function AgendamentosPage({ searchParams }: PageProps) {
       orderBy: { requestedAt: "desc" },
       take:    60,
     }),
-    prisma.lessonRequest.count({ where: { status: "PENDING" } }),
-    prisma.lessonRequest.count({ where: { status: "APPROVED", requestedAt: { gte: weekStart } } }),
-    prisma.lessonRequest.count({ where: { status: "REJECTED", requestedAt: { gte: weekStart } } }),
+    prisma.lessonRequest.count({ where: pendingWhere }),
+    prisma.lessonRequest.count({ where: { ...filtro, status: "APPROVED", requestedAt: { gte: weekStart } } }),
+    prisma.lessonRequest.count({ where: { ...filtro, status: "REJECTED", requestedAt: { gte: weekStart } } }),
     prisma.teacher.findMany({
       select:  { id: true, user: { select: { name: true } } },
       orderBy: { user: { name: "asc" } },
@@ -144,7 +153,7 @@ export default async function AgendamentosPage({ searchParams }: PageProps) {
   // ── Agrupar por data de preferredAt ────────────────────────────────────────
   const groupMap = new Map<string, typeof requestsWithMeta>()
   for (const r of requestsWithMeta) {
-    const dateKey = format(r.preferredAt, "yyyy-MM-dd")
+    const dateKey = formatBR(r.preferredAt, "yyyy-MM-dd")
     if (!groupMap.has(dateKey)) groupMap.set(dateKey, [])
     groupMap.get(dateKey)!.push(r)
   }
@@ -207,7 +216,11 @@ export default async function AgendamentosPage({ searchParams }: PageProps) {
           {requestsWithMeta.length === 0 ? (
             <div className="flex flex-col items-center justify-center py-8 text-center">
               <CheckCircle2 className="w-10 h-10 text-green-500/40 mb-2" />
-              <p className="text-sm text-muted-foreground">Nenhuma solicitação pendente</p>
+              <p className="text-sm text-muted-foreground">
+                {Object.keys(filtro).length > 0
+                  ? "Nenhuma solicitação pendente com esses filtros"
+                  : "Nenhuma solicitação pendente"}
+              </p>
             </div>
           ) : (
             <RequestsClient groups={groups} />
@@ -216,13 +229,13 @@ export default async function AgendamentosPage({ searchParams }: PageProps) {
       </Card>
 
       {/* Histórico */}
-      {recent.length > 0 && (
+      {(recent.length > 0 || Object.keys(filtro).length > 0) && (
         <Card>
           <CardHeader className="pb-3">
             <CardTitle className="font-sub text-base">Histórico</CardTitle>
           </CardHeader>
           <CardContent>
-            <HistoryTabs items={historyItems} />
+            <HistoryTabs key={JSON.stringify(filtro)} items={historyItems} filtrado={Object.keys(filtro).length > 0} />
           </CardContent>
         </Card>
       )}

@@ -6,6 +6,8 @@ import { TeacherSubjectsForm } from "@/components/shared/teacher-subjects-form"
 import { updateTeacherModeAction } from "@/lib/actions/teacher"
 import { Wifi, MapPin, LayoutGrid, UserCircle } from "lucide-react"
 import type { EducationLevel } from "@prisma/client"
+import type { Availability } from "@/lib/availability"
+import { AvailabilityForm } from "@/app/(professor)/professor/disponibilidade/availability-form"
 
 const MODE_LABEL = { ONLINE_ONLY: "Só Online", PRESENCIAL: "Presencial", HYBRID: "Presencial e Online" }
 const MODE_DESC  = {
@@ -55,7 +57,7 @@ export default async function AdminProfessorPage({ params }: Props) {
     <div className="space-y-6">
       <PageHeader
         title={teacher.user.name.toUpperCase()}
-        description="Configuração de matérias e modo de ensino"
+        description="Matérias, modo de ensino e disponibilidade"
         backHref="/admin/professores"
       />
 
@@ -154,6 +156,19 @@ export default async function AdminProfessorPage({ params }: Props) {
               levels:    ts.levels as EducationLevel[],
             }))}
           />
+        </CardContent>
+      </Card>
+      {/* Disponibilidade (a equipe também pode ajustar) */}
+      <Card>
+        <CardHeader>
+          <CardTitle className="text-base">Disponibilidade</CardTitle>
+          <p className="text-sm text-muted-foreground">
+            Dias e horários em que este professor aceita aulas. É o mesmo quadro que ele vê em
+            &quot;Minha disponibilidade&quot;: o que for salvo aqui vale para os dois.
+          </p>
+        </CardHeader>
+        <CardContent>
+          <AvailabilityForm teacherId={teacher.id} initial={(teacher.availability ?? {}) as unknown as Availability} />
         </CardContent>
       </Card>
     </div>

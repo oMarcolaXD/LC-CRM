@@ -231,7 +231,7 @@ export default async function AlunoDashboard() {
             <>
               <div style={{ display: "flex", alignItems: "center", gap: 16, marginTop: 8 }}>
                 <div style={{ width: 56, height: 56, borderRadius: 14, background: "linear-gradient(135deg, var(--primary), #ea580c)", color: "#fff", fontWeight: 600, display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", lineHeight: 1, flexShrink: 0 }}>
-                  <span style={{ fontSize: 11, opacity: 0.85 }}>{heroIsToday ? "HOJE" : format(heroLesson.scheduledAt, "dd/MM")}</span>
+                  <span style={{ fontSize: 11, opacity: 0.85 }}>{heroIsToday ? "HOJE" : formatBR(heroLesson.scheduledAt, "dd/MM")}</span>
                   <span style={{ fontSize: 16, fontFamily: "ui-monospace, monospace", marginTop: 2 }}>{formatBR(heroLesson.scheduledAt, "HH:mm")}</span>
                 </div>
                 <div style={{ lineHeight: 1.3 }}>
@@ -520,7 +520,7 @@ export default async function AlunoDashboard() {
                           <span style={{ fontSize: 13, fontWeight: isFirst ? 600 : 500 }}>{l.teacher.user.name}</span>
                           <span style={{ fontSize: 10.5, color: "var(--subtle)" }}>· {l.subject?.name ?? "–"} · {studentFirstName}</span>
                           <span style={{ fontSize: 10.5, color: "var(--subtle)", marginLeft: "auto" }}>
-                            {format(l.scheduledAt, "dd/MM", { locale: ptBR })}
+                            {formatBR(l.scheduledAt, "dd/MM", { locale: ptBR })}
                           </span>
                         </div>
                         <div style={{ fontSize: 12.5, color: isFirst ? "var(--text)" : "var(--text-2)" }}>

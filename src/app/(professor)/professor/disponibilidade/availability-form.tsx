@@ -11,9 +11,11 @@ import { Plus, Trash2, Loader2, CheckCircle2 } from "lucide-react"
 const EMPTY: TimeSlot = { start: "09:00", end: "18:00" }
 
 export function AvailabilityForm({
-  initial,
+  initial, teacherId,
 }: {
   initial: Availability
+  /** Preenchido quando a equipe edita a disponibilidade de um professor. */
+  teacherId?: string
 }) {
   const [avail,   setAvail]   = useState<Availability>(initial)
   const [saved,   setSaved]   = useState(false)
@@ -56,7 +58,7 @@ export function AvailabilityForm({
 
   const save = () => {
     start(async () => {
-      await saveAvailabilityAction(avail)
+      await saveAvailabilityAction(avail, teacherId)
       setSaved(true)
     })
   }

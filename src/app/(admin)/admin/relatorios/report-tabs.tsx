@@ -13,6 +13,7 @@ import { cn } from "@/lib/utils"
 
 const TABS = [
   { href: "/admin/relatorios",             label: "Visão Geral" },
+  { href: "/admin/relatorios/ano",         label: "Resumo do Ano" },
   { href: "/admin/relatorios/receita",     label: "Receita"     },
   { href: "/admin/relatorios/dre",         label: "DRE / Lucro" },
   { href: "/admin/relatorios/caixa",       label: "Fluxo de Caixa" },

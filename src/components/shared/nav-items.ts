@@ -1,7 +1,7 @@
 import {
   LayoutDashboard, Users, CalendarDays, DollarSign,
   BarChart3, Settings, BookOpen, ClipboardList,
-  GraduationCap, Wallet, FolderOpen, PenLine, Clock, School, UserPlus, Library, Target, Users2,
+  GraduationCap, Wallet, FolderOpen, PenLine, Clock, School, UserPlus, Library, Target, Users2, Package,
 } from "lucide-react"
 import type { Role } from "@prisma/client"
 
@@ -28,6 +28,7 @@ export const NAV_ITEMS: Record<Role, NavItem[]> = {
     { label: "Turmas",     href: "/colaborador/turmas", icon: Users2        },
     { type: "section", label: "Pessoas" },
     { label: "Alunos",      href: "/admin/alunos",      icon: GraduationCap   },
+    { label: "Pacotes",     href: "/colaborador/pacotes", icon: Package       },
     { label: "Professores", href: "/admin/professores", icon: School          },
     { label: "Usuários",    href: "/admin/usuarios",    icon: Users           },
     { type: "section", label: "Gestão" },
@@ -45,6 +46,7 @@ export const NAV_ITEMS: Record<Role, NavItem[]> = {
     { label: "Turmas",        href: "/colaborador/turmas",        icon: Users2          },
     { type: "section", label: "Pessoas" },
     { label: "Alunos",        href: "/colaborador/alunos",        icon: GraduationCap   },
+    { label: "Pacotes",       href: "/colaborador/pacotes",       icon: Package         },
     { label: "Professores",   href: "/colaborador/professores",   icon: School          },
     { label: "Novo Cadastro", href: "/colaborador/usuarios/novo", icon: UserPlus        },
     { type: "section", label: "Gestão" },

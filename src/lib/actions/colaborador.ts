@@ -421,9 +421,14 @@ export async function updateStudentAction(input: {
     : []
 
   await prisma.$transaction(async (tx) => {
+    // "Ex-aluno" vale para qualquer aluno (com ou sem login): grava em Student.status
+    const situacao =
+      active === false && student.status !== "FORMER" ? { status: "FORMER" as const, statusChangedAt: new Date() }
+      : active === true && student.status === "FORMER" ? { status: "ACTIVE" as const, statusChangedAt: new Date() }
+      : {}
     await tx.student.update({
       where: { id: studentId },
-      data: { name, grade: normalizeGrade(grade) ?? grade, school: school || null, notes: notes || null, tags: tagList },
+      data: { name, grade: normalizeGrade(grade) ?? grade, school: school || null, notes: notes || null, tags: tagList, ...situacao },
     })
 
     if (student.userId) {
@@ -451,6 +456,7 @@ export async function updateStudentAction(input: {
 
   revalidatePath(`/colaborador/alunos/${studentId}`)
   revalidatePath("/colaborador/alunos")
+  revalidatePath("/admin/alunos")
 }
 
 // ─── Adicionar Pagamento Avulso ao Aluno ──────────────────────────────────────

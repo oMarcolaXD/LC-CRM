@@ -24,13 +24,15 @@ import { getStudentBase, getChurn, getStudentValue, getCreditBalances } from "@/
 import { getTeacherPerformance } from "@/lib/reports/teachers"
 import { getLessonStats } from "@/lib/reports/operations"
 import { getQualityReport } from "@/lib/reports/quality"
+import { getResumoAnual, limitesDoAno } from "@/lib/reports/annual"
+import { monthsIn } from "@/lib/reports/period"
 
 import { format } from "date-fns"
 
 export const dynamic = "force-dynamic"
 
 const REPORTS = [
-  "resumo", "receita", "dre", "caixa", "cobranca", "alunos", "professores", "qualidade",
+  "resumo", "receita", "dre", "caixa", "cobranca", "alunos", "professores", "qualidade", "ano",
 ] as const
 type ReportName = typeof REPORTS[number]
 
@@ -44,6 +46,8 @@ export async function GET(req: Request) {
   const report = (REPORTS as readonly string[]).includes(url.searchParams.get("report") ?? "")
     ? (url.searchParams.get("report") as ReportName)
     : "resumo"
+
+  if (report === "ano") return exportarAno(url.searchParams.get("ano"))
 
   const periodo: Periodo = parsePeriodo({
     periodo: url.searchParams.get("periodo") ?? undefined,
@@ -335,4 +339,51 @@ async function buildSections(
       ]
     }
   }
+}
+
+/** Resumo do Ano: usa ?ano= em vez do período. */
+async function exportarAno(param: string | null): Promise<Response> {
+  const now = nowBrazil()
+  const anoAtual = now.getFullYear()
+  const pedido = Number(param)
+  const ano = Number.isInteger(pedido) && pedido >= 2000 && pedido <= anoAtual ? pedido : anoAtual
+  const r = await getResumoAnual(ano)
+  const pontos = monthsIn(limitesDoAno(ano).start, limitesDoAno(ano).end)
+
+  const sections: CsvSection[] = [
+    {
+      title:   `Lição de Casa — resumo do ano ${ano}`,
+      headers: ["Alunos que fizeram aula", "Aulas dadas", "Média de aulas por mês", "Média de aulas por aluno", "Alunos novos", "Gerado em"],
+      rows: [[
+        r.alunos, r.aulas,
+        r.mesesComAula ? r.aulas / r.mesesComAula : 0,
+        r.alunos ? r.aulasPorAlunoTotal / r.alunos : 0,
+        r.novos, format(now, "dd/MM/yyyy HH:mm"),
+      ]],
+    },
+    {
+      title:   "Mês a mês",
+      headers: ["Mês", "Aulas", "Alunos", "Alunos novos"],
+      rows: pontos.map((p) => {
+        const m = r.meses.get(p.key)
+        return [p.label, m?.aulas ?? 0, m?.alunos ?? 0, m?.novos ?? 0]
+      }),
+    },
+    {
+      title:   "Por série",
+      headers: ["Série", "Alunos", "Aulas"],
+      rows: r.porSerie.map((s) => [s.grade, s.alunos, s.aulas]),
+    },
+    {
+      title:   "Por matéria",
+      headers: ["Matéria", "Alunos", "Aulas"],
+      rows: r.porMateria.map((s) => [s.subject, s.alunos, s.aulas]),
+    },
+    {
+      title:   "Aulas por aluno",
+      headers: ["Aluno", "R.A.", "Série", "Aulas", "Meses com aula"],
+      rows: r.porAluno.map((a) => [a.name, a.ra, a.grade, a.aulas, a.meses]),
+    },
+  ]
+  return csvResponse(buildCsv(sections), `resumo-do-ano-${ano}.csv`)
 }

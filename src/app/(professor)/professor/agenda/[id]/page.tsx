@@ -1,3 +1,4 @@
+import { formatBR } from "@/lib/datetime"
 import { notFound }     from "next/navigation"
 import { prisma }       from "@/lib/prisma"
 import { auth }         from "@/lib/auth"
@@ -75,7 +76,7 @@ export default async function LessonDetailPage({ params }: LessonDetailProps) {
             {[
               { icon: User,        label: "Aluno",       value: lesson.participants[0]?.student.name ?? "Aluno" },
               { icon: BookOpen,    label: "Matéria",     value: lesson.subject?.name ?? "–" },
-              { icon: CalendarDays,label: "Data/Hora",   value: format(lesson.scheduledAt, "dd/MM/yyyy 'às' HH:mm", { locale: ptBR }) },
+              { icon: CalendarDays,label: "Data/Hora",   value: formatBR(lesson.scheduledAt, "dd/MM/yyyy 'às' HH:mm", { locale: ptBR }) },
               { icon: lesson.modality === "ONLINE" ? Monitor : MapPin, label: "Modalidade", value: lesson.modality === "ONLINE" ? "Online" : "Presencial" },
             ].map(({ icon: Icon, label, value }) => (
               <div key={label} className="flex items-start gap-2">
