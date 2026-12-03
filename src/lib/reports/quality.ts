@@ -62,7 +62,23 @@ function fmtDate(d: Date | string): string {
   return v.toLocaleDateString("pt-BR", { timeZone: "UTC" })
 }
 
+/** Dia de uma aula: horário de Brasília (fmtDate é para datas gravadas em UTC). */
+function fmtDiaAula(d: Date | string): string {
+  const v = d instanceof Date ? d : new Date(d)
+  return v.toLocaleDateString("pt-BR", { timeZone: "America/Sao_Paulo" })
+}
+
 const AULAS: [string, string] = ["aula", "aulas"]
+
+/** Perfil do aluno: lá estão pacotes, cobranças e aulas dele. */
+const perfilAluno = (id: string) => `/colaborador/alunos/${id}`
+
+/** Agenda aberta no dia da aula (dia de Brasília). */
+function agendaDoDia(d: Date | string): string {
+  const v = d instanceof Date ? d : new Date(d)
+  const dia = v.toLocaleDateString("en-CA", { timeZone: "America/Sao_Paulo" }) // yyyy-MM-dd
+  return `/admin/agenda?date=${dia}`
+}
 
 // ─── Relatório ────────────────────────────────────────────────────────────────
 
@@ -153,9 +169,11 @@ async function checkAulasSemReceita(): Promise<QualityCheck> {
   // pago, o aluno teve aula, e nada entrou.
   const rows = await prisma.$queryRaw<{
     id: string; scheduledAt: Date; teacher: string; subject: string
-    students: string | null; cost: number
+    students: string | null; cost: number; studentId: string | null; nStudents: number
   }[]>`
     SELECT l.id                                             AS id,
+           MIN(st.id)                                       AS "studentId",
+           COUNT(DISTINCT st.id)::int                       AS "nStudents",
            l."scheduledAt"                                  AS "scheduledAt",
            u.name                                           AS teacher,
            COALESCE(s.name, 'sem matéria')                  AS subject,
@@ -200,9 +218,11 @@ async function checkAulasSemReceita(): Promise<QualityCheck> {
     ok: "Toda aula realizada tem de onde tirar o preço.",
     items: rows.slice(0, SAMPLE).map((r) => ({
       label:  r.students || "sem aluno vinculado",
-      detail: `${fmtDate(r.scheduledAt)} · ${r.subject} · ${r.teacher}`,
+      detail: `${fmtDiaAula(r.scheduledAt)} · ${r.subject} · ${r.teacher}`,
       amount: r.cost,
-      href:   "/admin/agenda",
+      // Um aluno só: o perfil dele, onde se lança o pacote. Sem aluno ou em
+      // grupo: a agenda daquele dia, para abrir a aula.
+      href:   r.studentId && r.nStudents === 1 ? perfilAluno(r.studentId) : agendaDoDia(r.scheduledAt),
     })),
   }
 }
@@ -213,9 +233,10 @@ async function checkCobrancasDuplicadas(): Promise<QualityCheck> {
   // Mesmo aluno, mesmo valor, mesmo vencimento, mais de uma linha. Parcelamento
   // legítimo tem vencimentos diferentes, então não cai aqui.
   const rows = await prisma.$queryRaw<{
-    name: string; ra: string; amount: number; dueDate: Date; n: number; excess: number
+    studentId: string; name: string; ra: string; amount: number; dueDate: Date; n: number; excess: number
   }[]>`
-    SELECT s.name                                   AS name,
+    SELECT p."studentId"                            AS "studentId",
+           s.name                                   AS name,
            s.ra                                     AS ra,
            p.amount::float8                         AS amount,
            p."dueDate"                              AS "dueDate",
@@ -243,7 +264,7 @@ async function checkCobrancasDuplicadas(): Promise<QualityCheck> {
       label:  r.name,
       detail: `${r.n}× de R$ ${r.amount.toFixed(2).replace(".", ",")} vencendo em ${fmtDate(r.dueDate)} · RA ${r.ra}`,
       amount: r.excess,
-      href:   "/admin/financeiro/pagamentos",
+      href:   perfilAluno(r.studentId),
     })),
   }
 }
@@ -252,9 +273,10 @@ async function checkCobrancasDuplicadas(): Promise<QualityCheck> {
 
 async function checkPacotesSemCobranca(): Promise<QualityCheck> {
   const rows = await prisma.$queryRaw<{
-    id: string; name: string; ra: string; purchaseDate: Date; value: number; lessons: number
+    id: string; studentId: string; name: string; ra: string; purchaseDate: Date; value: number; lessons: number
   }[]>`
     SELECT lp.id                                                  AS id,
+           s.id                                                   AS "studentId",
            s.name                                                 AS name,
            s.ra                                                   AS ra,
            lp."purchaseDate"                                      AS "purchaseDate",
@@ -287,7 +309,7 @@ async function checkPacotesSemCobranca(): Promise<QualityCheck> {
       label:  r.name,
       detail: `${r.lessons.toFixed(1).replace(".0", "").replace(".", ",")} aulas compradas em ${fmtDate(r.purchaseDate)} · RA ${r.ra}`,
       amount: r.value,
-      href:   `/admin/financeiro/alunos`,
+      href:   perfilAluno(r.studentId),
     })),
   }
 }
@@ -296,9 +318,10 @@ async function checkPacotesSemCobranca(): Promise<QualityCheck> {
 
 async function checkProfessoresSemValorHora(): Promise<QualityCheck> {
   const rows = await prisma.$queryRaw<{
-    id: string; name: string; lessons: number; hours: number
+    id: string; userId: string; name: string; lessons: number; hours: number
   }[]>`
     SELECT t.id                                  AS id,
+           u.id                                  AS "userId",
            u.name                                AS name,
            COUNT(l.id)::int                      AS lessons,
            COALESCE(SUM(l.duration), 0)::float8 / 60 AS hours
@@ -306,7 +329,7 @@ async function checkProfessoresSemValorHora(): Promise<QualityCheck> {
     JOIN users u   ON u.id = t."userId"
     LEFT JOIN lessons l ON l."teacherId" = t.id AND l.status = 'COMPLETED'
     WHERE COALESCE(t."hourlyRate", 0) = 0
-    GROUP BY t.id, u.name
+    GROUP BY t.id, u.id, u.name
     HAVING COUNT(l.id) > 0
     ORDER BY hours DESC
   `
@@ -322,7 +345,8 @@ async function checkProfessoresSemValorHora(): Promise<QualityCheck> {
     items: rows.slice(0, SAMPLE).map((r) => ({
       label:  r.name,
       detail: `${r.lessons} aulas realizadas · ${r.hours.toFixed(1).replace(".", ",")} h contadas com custo zero`,
-      href:   `/admin/professores/${r.id}`,
+      // O valor/hora se edita no cadastro do usuário do professor.
+      href:   `/admin/usuarios/${r.userId}`,
     })),
   }
 }
@@ -386,8 +410,8 @@ async function checkConflitosDeAgenda(): Promise<QualityCheck> {
     ok: "Nenhuma aula futura sobreposta.",
     items: rows.slice(0, SAMPLE).map((r) => ({
       label:  r.teacher,
-      detail: `${fmtDate(r.a_at)} · ${hhmm(r.a_at)} (${r.a_dur} min, ${tipo(r.a_type)}) sobrepõe ${hhmm(r.b_at)} (${r.b_dur} min, ${tipo(r.b_type)})`,
-      href:   "/admin/agenda",
+      detail: `${fmtDiaAula(r.a_at)} · ${hhmm(r.a_at)} (${r.a_dur} min, ${tipo(r.a_type)}) sobrepõe ${hhmm(r.b_at)} (${r.b_dur} min, ${tipo(r.b_type)})`,
+      href:   agendaDoDia(r.a_at),
     })),
   }
 }
@@ -423,9 +447,9 @@ async function checkHoraPagaEmDobro(): Promise<QualityCheck> {
     ok: "Nenhuma hora contada em duplicidade.",
     items: rows.slice(0, SAMPLE).map((r) => ({
       label:  r.teacher,
-      detail: `${fmtDate(r.at)} · ${hhmm(r.at)} · ${Math.round(r.overlap)} min sobrepostos · ${r.pattern.toLowerCase().replace(/individual/g, "individual")}`,
+      detail: `${fmtDiaAula(r.at)} · ${hhmm(r.at)} · ${Math.round(r.overlap)} min sobrepostos · ${r.pattern.toLowerCase().replace(/individual/g, "individual")}`,
       amount: r.cost,
-      href:   "/admin/financeiro/professores",
+      href:   agendaDoDia(r.at),
     })),
   }
 }
@@ -473,8 +497,8 @@ async function checkAulasNaoFechadas(today: Date): Promise<QualityCheck> {
     ok: "Nenhuma aula passada em aberto.",
     items: rows.slice(0, SAMPLE).map((r) => ({
       label:  r.students || "sem aluno vinculado",
-      detail: `${fmtDate(r.scheduledAt)} · ${r.teacher} · ${r.days} dia${r.days !== 1 ? "s" : ""} em aberto`,
-      href:   "/admin/agenda",
+      detail: `${fmtDiaAula(r.scheduledAt)} · ${r.teacher} · ${r.days} dia${r.days !== 1 ? "s" : ""} em aberto`,
+      href:   agendaDoDia(r.scheduledAt),
     })),
   }
 }
@@ -516,9 +540,10 @@ async function checkVencidasPendentes(today: Date): Promise<QualityCheck> {
 
 async function checkPacotesDesatualizados(today: Date): Promise<QualityCheck> {
   const rows = await prisma.$queryRaw<{
-    name: string; ra: string; remaining: number; expiresAt: Date | null; motivo: string
+    studentId: string; name: string; ra: string; remaining: number; expiresAt: Date | null; motivo: string
   }[]>`
-    SELECT s.name                        AS name,
+    SELECT s.id                          AS "studentId",
+           s.name                        AS name,
            s.ra                          AS ra,
            lp."remainingLessons"::float8 AS remaining,
            lp."expiresAt"                AS "expiresAt",
@@ -547,7 +572,7 @@ async function checkPacotesDesatualizados(today: Date): Promise<QualityCheck> {
       detail: r.motivo === "saldo zerado"
         ? `saldo zerado, mas ainda marcado como ativo · RA ${r.ra}`
         : `venceu em ${r.expiresAt ? fmtDate(r.expiresAt) : "—"} com ${r.remaining.toFixed(1).replace(".", ",")} aulas de saldo · RA ${r.ra}`,
-      href:   "/admin/financeiro/pacotes",
+      href:   perfilAluno(r.studentId),
     })),
   }
 }
@@ -588,24 +613,33 @@ async function checkPagamentosSemMetodo(): Promise<QualityCheck> {
 // ─── 10. Aulas realizadas sem matéria ─────────────────────────────────────────
 
 async function checkAulasSemMateria(): Promise<QualityCheck> {
-  const [row] = await prisma.$queryRaw<{ n: number }[]>`
-    SELECT COUNT(*)::int AS n
-    FROM lessons
-    WHERE status = 'COMPLETED' AND "lessonType" <> 'COMPROMISSO' AND "subjectId" IS NULL
+  const rows = await prisma.$queryRaw<{ scheduledAt: Date; teacher: string; students: string | null }[]>`
+    SELECT l."scheduledAt"                    AS "scheduledAt",
+           u.name                             AS teacher,
+           STRING_AGG(DISTINCT st.name, ', ') AS students
+    FROM lessons l
+    JOIN teachers t                  ON t.id = l."teacherId"
+    JOIN users u                     ON u.id = t."userId"
+    LEFT JOIN lesson_participants lp ON lp."lessonId" = l.id
+    LEFT JOIN students st            ON st.id = lp."studentId"
+    WHERE l.status = 'COMPLETED' AND l."lessonType" <> 'COMPROMISSO' AND l."subjectId" IS NULL
+    GROUP BY l.id, l."scheduledAt", u.name
+    ORDER BY l."scheduledAt" DESC
   `
-  const n = row?.n ?? 0
 
   return {
     id: "aula-sem-materia",
     severity: "info",
     title: "Aulas realizadas sem matéria",
     why: "Caem em “sem matéria” nos relatórios de receita e margem por disciplina, o que distorce a comparação entre matérias.",
-    count: n,
+    count: rows.length,
     unit: AULAS,
     ok: "Toda aula realizada tem matéria.",
-    items: n > 0
-      ? [{ label: `${n} aula${n !== 1 ? "s" : ""} sem matéria`, detail: "Aparecem agrupadas em “Sem matéria” nos relatórios", href: "/admin/agenda" }]
-      : [],
+    items: rows.slice(0, SAMPLE).map((r) => ({
+      label:  r.students || "sem aluno vinculado",
+      detail: `${fmtDiaAula(r.scheduledAt)} · ${hhmm(r.scheduledAt)} · ${r.teacher}`,
+      href:   agendaDoDia(r.scheduledAt),
+    })),
   }
 }
 
@@ -633,7 +667,7 @@ async function checkAlunosDuplicados(): Promise<QualityCheck> {
     items: rows.slice(0, SAMPLE).map((r) => ({
       label:  r.name,
       detail: `${r.n} cadastros · RA ${r.ras}`,
-      href:   `/admin/alunos?q=${encodeURIComponent(r.name)}`,
+      href:   `/admin/alunos?status=todos&q=${encodeURIComponent(r.name)}`,
     })),
   }
 }
@@ -641,25 +675,35 @@ async function checkAlunosDuplicados(): Promise<QualityCheck> {
 // ─── 12. Aulas sem aluno vinculado ────────────────────────────────────────────
 
 async function checkAulasSemAluno(): Promise<QualityCheck> {
-  const [row] = await prisma.$queryRaw<{ n: number }[]>`
-    SELECT COUNT(*)::int AS n
+  const rows = await prisma.$queryRaw<{ scheduledAt: Date; teacher: string; subject: string; status: string }[]>`
+    SELECT l."scheduledAt"                   AS "scheduledAt",
+           u.name                            AS teacher,
+           COALESCE(sub.name, 'sem matéria') AS subject,
+           l.status::text                    AS status
     FROM lessons l
+    JOIN teachers t        ON t.id = l."teacherId"
+    JOIN users u           ON u.id = t."userId"
+    LEFT JOIN subjects sub ON sub.id = l."subjectId"
     WHERE l."lessonType" <> 'COMPROMISSO'
       AND l.status IN ('SCHEDULED', 'CONFIRMED', 'COMPLETED')
       AND NOT EXISTS (SELECT 1 FROM lesson_participants p WHERE p."lessonId" = l.id)
+    ORDER BY l."scheduledAt" DESC
   `
-  const n = row?.n ?? 0
+
+  const STATUS: Record<string, string> = { SCHEDULED: "agendada", CONFIRMED: "confirmada", COMPLETED: "realizada" }
 
   return {
     id: "aula-sem-aluno",
     severity: "info",
     title: "Aulas sem nenhum aluno vinculado",
     why: "Ocupam horário do professor e entram no repasse, mas não têm a quem cobrar. Costuma ser aula criada e nunca completada com o aluno.",
-    count: n,
+    count: rows.length,
     unit: AULAS,
     ok: "Toda aula tem pelo menos um aluno.",
-    items: n > 0
-      ? [{ label: `${n} aula${n !== 1 ? "s" : ""} sem aluno`, detail: "Entram no custo do professor sem gerar receita", href: "/admin/agenda" }]
-      : [],
+    items: rows.slice(0, SAMPLE).map((r) => ({
+      label:  `${r.subject} · ${r.teacher}`,
+      detail: `${fmtDiaAula(r.scheduledAt)} · ${hhmm(r.scheduledAt)} · ${STATUS[r.status] ?? r.status}`,
+      href:   agendaDoDia(r.scheduledAt),
+    })),
   }
 }

@@ -2,6 +2,7 @@
 
 import { useState, useMemo }           from "react"
 import Link                            from "next/link"
+import { useSearchParams }             from "next/navigation"
 import { format }                      from "date-fns"
 import { ptBR }                        from "date-fns/locale"
 import {
@@ -243,7 +244,9 @@ export function StudentsBoard({
   detailBasePath,
   tabs,
 }: StudentsBoardProps) {
-  const [search,      setSearch]      = useState("")
+  // ?q= abre a lista já filtrada (ex.: link "Resolver" de alunos duplicados)
+  const searchParams = useSearchParams()
+  const [search,      setSearch]      = useState(() => searchParams.get("q") ?? "")
   const [gradeFilter, setGradeFilter] = useState("todos")
   const [sortBy,      setSortBy]      = useState<SortOption>("nome")
   const [visao,       setVisao]       = useState<"quadro" | "lista">("quadro")
