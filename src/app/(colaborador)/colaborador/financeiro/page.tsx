@@ -1,6 +1,8 @@
 import { prisma }        from "@/lib/prisma"
 import { fmtAulas }         from "@/lib/lessons"
-import { situacao, whereSituacao, SITUACAO_LABEL, SITUACAO_VARIANT, type SituacaoCobranca } from "@/lib/payments"
+import { situacao, diasDeAtraso, whereSituacao, SITUACAO_LABEL, SITUACAO_VARIANT, type SituacaoCobranca } from "@/lib/payments"
+import { linkWhatsapp } from "@/lib/whatsapp-link"
+import Link from "next/link"
 import { nowBrazil }     from "@/lib/datetime"
 import { wherePacoteUtilizavel } from "@/lib/packages"
 import { PageHeader }    from "@/components/shared/page-header"
@@ -8,7 +10,7 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 import { Badge }         from "@/components/ui/badge"
 import { PaymentActions }    from "./payment-actions"
 import { EditPaymentDialog } from "./edit-payment-dialog"
-import { DollarSign, BookOpen, AlertCircle } from "lucide-react"
+import { DollarSign, BookOpen, AlertCircle, MessageCircle } from "lucide-react"
 import { LinkButton }    from "@/components/shared/link-button"
 import { format }        from "date-fns"
 import { ptBR }          from "date-fns/locale"
@@ -31,9 +33,10 @@ export default async function ColaboradorFinanceiroPage({ searchParams }: Financ
   const [payments, packages, totalRows] = await Promise.all([
     prisma.payment.findMany({
       where:   aba ? whereSituacao(aba, now) : undefined,
-      include: { student: { include: { user: true } } },
+      include: { student: { include: { user: true, guardian: { include: { user: true } } } } },
       orderBy: { dueDate: "asc" },
-      take:    100,
+      // Vencidas vêm todas: agrupadas por aluno, cortar no meio daria total errado
+      take:    aba === "OVERDUE" ? undefined : 100,
     }),
     prisma.lessonPackage.findMany({
       where:   wherePacoteUtilizavel(now),
@@ -47,6 +50,74 @@ export default async function ColaboradorFinanceiroPage({ searchParams }: Financ
 
   const totals: Record<SituacaoCobranca, number> = { PENDING: 0, PAID: 0, OVERDUE: 0 }
   totalRows.forEach((p) => { totals[situacao(p, now)] += Number(p.amount) })
+
+  type Cobranca = (typeof payments)[number]
+  const linha = (p: Cobranca, agrupado = false) => (
+                <div key={p.id}
+                  className={`flex items-center justify-between gap-3 p-3 rounded-lg border ${
+                    !agrupado && situacao(p, now) === "OVERDUE" ? "border-destructive/30 bg-destructive/5" : "border-border"
+                  }`}>
+                  <div className="min-w-0 flex-1">
+                    <div className="flex items-center gap-2 flex-wrap">
+                      {!agrupado && <p className="text-sm font-medium">{p.student.name ?? "Aluno"}</p>}
+                      {!agrupado && situacao(p, now) === "OVERDUE" && (
+                        <AlertCircle className="w-3.5 h-3.5 text-destructive" />
+                      )}
+                    </div>
+                    <p className="text-xs text-muted-foreground">
+                      {p.description ?? "Cobrança"} ·{" "}
+                      {p.status === "PAID" && p.paidAt
+                        ? `Pago em ${format(p.paidAt, "dd/MM/yyyy", { locale: ptBR })}`
+                        : `Vence ${format(p.dueDate, "dd/MM/yyyy", { locale: ptBR })}`
+                      }
+                      {p.method && ` · ${p.method}`}
+                      {p.installmentTotal && p.installmentTotal > 1 &&
+                        ` · Parcela ${p.installmentNumber}/${p.installmentTotal}`}
+                    </p>
+                  </div>
+                  <div className="flex items-center gap-2 shrink-0">
+                    <p className="text-sm font-bold">{brl(Number(p.amount))}</p>
+                    {!agrupado && <Badge variant={SITUACAO_VARIANT[situacao(p, now)]}>{SITUACAO_LABEL[situacao(p, now)]}</Badge>}
+                    <PaymentActions id={p.id} status={p.status} method={p.method} />
+                    <EditPaymentDialog
+                      studentName={p.student.name ?? "Aluno"}
+                      payment={{
+                        id:          p.id,
+                        amount:      Number(p.amount),
+                        dueDate:     format(p.dueDate, "yyyy-MM-dd"),
+                        paidAt:      p.paidAt ? format(p.paidAt, "yyyy-MM-dd") : null,
+                        description: p.description ?? null,
+                        method:      p.method      ?? null,
+                        status:      p.status,
+                        installmentNumber:  p.installmentNumber,
+                        installmentTotal:   p.installmentTotal,
+                        installmentGroupId: p.installmentGroupId,
+                      }}
+                    />
+                  </div>
+                </div>
+  )
+
+  // Vencidas: agrupadas por aluno, do atraso mais antigo para o mais novo
+  const porAluno = new Map<string, { studentId: string; nome: string; ra: string; responsavel: string | null; telefone: string | null; total: number; dias: number; cobrancas: Cobranca[] }>()
+  if (aba === "OVERDUE") {
+    for (const p of payments) {
+      let d = porAluno.get(p.studentId)
+      if (!d) {
+        d = {
+          studentId: p.studentId, nome: p.student.name ?? "Aluno", ra: p.student.ra,
+          responsavel: p.student.guardian?.user.name ?? null,
+          telefone:    p.student.guardian?.user.phone ?? p.student.user?.phone ?? null,
+          total: 0, dias: 0, cobrancas: [],
+        }
+        porAluno.set(p.studentId, d)
+      }
+      d.total += Number(p.amount)
+      d.dias = Math.max(d.dias, diasDeAtraso(p, now))
+      d.cobrancas.push(p)
+    }
+  }
+  const devedores = [...porAluno.values()].sort((a, b) => b.dias - a.dias || b.total - a.total)
 
   const FILTER_TABS = [
     { v: "",        l: "Todas"    },
@@ -106,51 +177,38 @@ export default async function ColaboradorFinanceiroPage({ searchParams }: Financ
             <p className="text-sm text-muted-foreground text-center py-8">Nenhuma cobrança</p>
           ) : (
             <div className="space-y-2">
-              {payments.map((p) => (
-                <div key={p.id}
-                  className={`flex items-center justify-between gap-3 p-3 rounded-lg border ${
-                    situacao(p, now) === "OVERDUE" ? "border-destructive/30 bg-destructive/5" : "border-border"
-                  }`}>
-                  <div className="min-w-0 flex-1">
-                    <div className="flex items-center gap-2 flex-wrap">
-                      <p className="text-sm font-medium">{p.student.name ?? "Aluno"}</p>
-                      {situacao(p, now) === "OVERDUE" && (
-                        <AlertCircle className="w-3.5 h-3.5 text-destructive" />
-                      )}
-                    </div>
-                    <p className="text-xs text-muted-foreground">
-                      {p.description ?? "Cobrança"} ·{" "}
-                      {p.status === "PAID" && p.paidAt
-                        ? `Pago em ${format(p.paidAt, "dd/MM/yyyy", { locale: ptBR })}`
-                        : `Vence ${format(p.dueDate, "dd/MM/yyyy", { locale: ptBR })}`
-                      }
-                      {p.method && ` · ${p.method}`}
-                      {p.installmentTotal && p.installmentTotal > 1 &&
-                        ` · Parcela ${p.installmentNumber}/${p.installmentTotal}`}
-                    </p>
-                  </div>
-                  <div className="flex items-center gap-2 shrink-0">
-                    <p className="text-sm font-bold">{brl(Number(p.amount))}</p>
-                    <Badge variant={SITUACAO_VARIANT[situacao(p, now)]}>{SITUACAO_LABEL[situacao(p, now)]}</Badge>
-                    <PaymentActions id={p.id} status={p.status} method={p.method} />
-                    <EditPaymentDialog
-                      studentName={p.student.name ?? "Aluno"}
-                      payment={{
-                        id:          p.id,
-                        amount:      Number(p.amount),
-                        dueDate:     format(p.dueDate, "yyyy-MM-dd"),
-                        paidAt:      p.paidAt ? format(p.paidAt, "yyyy-MM-dd") : null,
-                        description: p.description ?? null,
-                        method:      p.method      ?? null,
-                        status:      p.status,
-                        installmentNumber:  p.installmentNumber,
-                        installmentTotal:   p.installmentTotal,
-                        installmentGroupId: p.installmentGroupId,
-                      }}
-                    />
-                  </div>
-                </div>
-              ))}
+              {aba === "OVERDUE"
+                ? devedores.map((d) => {
+                    const wa = linkWhatsapp(d.telefone)
+                    return (
+                      <div key={d.studentId} className="rounded-lg border border-destructive/30">
+                        <div className="flex flex-wrap items-center justify-between gap-2 px-3 py-2 bg-destructive/5 rounded-t-lg">
+                          <div className="min-w-0">
+                            <Link href={`/colaborador/alunos/${d.studentId}`} className="text-sm font-semibold hover:underline">{d.nome}</Link>
+                            <span className="ml-1.5 font-mono text-[10.5px] text-muted-foreground">RA {d.ra}</span>
+                            <p className="text-xs text-muted-foreground">
+                              {d.responsavel ? `Responsável: ${d.responsavel}` : "Sem responsável"}{d.telefone ? ` · ${d.telefone}` : ""}
+                            </p>
+                          </div>
+                          <div className="flex items-center gap-2 shrink-0">
+                            <span className={`font-mono text-[11px] font-semibold px-1.5 py-0.5 rounded ${d.dias >= 60 ? "bg-red-100 text-red-700" : d.dias >= 15 ? "bg-amber-100 text-amber-800" : "bg-muted text-muted-foreground"}`}
+                                  title="Atraso da cobrança mais antiga">
+                              {d.dias} dia{d.dias !== 1 ? "s" : ""}
+                            </span>
+                            <span className="text-sm font-bold">{brl(d.total)}</span>
+                            {wa && (
+                              <a href={wa} target="_blank" rel="noopener noreferrer" title="Abrir WhatsApp"
+                                 className="inline-flex w-7 h-7 items-center justify-center rounded-full text-green-700 hover:bg-green-50">
+                                <MessageCircle className="w-4 h-4" />
+                              </a>
+                            )}
+                          </div>
+                        </div>
+                        <div className="space-y-1.5 p-2">{d.cobrancas.map((p) => linha(p, true))}</div>
+                      </div>
+                    )
+                  })
+                : payments.map((p) => linha(p))}
             </div>
           )}
         </CardContent>
