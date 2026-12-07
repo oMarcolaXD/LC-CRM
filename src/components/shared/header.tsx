@@ -20,6 +20,7 @@ const PAGE_TITLES: Record<string, string> = {
   "/colaborador/agenda":       "Agenda",
   "/colaborador/alunos":       "Alunos",
   "/colaborador/pacotes":      "Pacotes",
+  "/colaborador/aulas-dadas":  "Aulas dadas",
   "/colaborador/agendamentos": "Agendamentos",
   "/professor/dashboard":      "Dashboard",
   "/professor/agenda":         "Minha Agenda",

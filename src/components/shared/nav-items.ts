@@ -41,7 +41,7 @@ export const NAV_ITEMS: Record<Role, NavItem[]> = {
     { label: "Dashboard",     href: "/colaborador/dashboard",     icon: LayoutDashboard },
     { type: "section", label: "Agenda" },
     { label: "Agenda",        href: "/colaborador/agenda",        icon: CalendarDays    },
-    { label: "Agendamentos",  href: "/colaborador/agendamentos",  icon: ClipboardList   },
+    { label: "Aulas dadas",   href: "/colaborador/aulas-dadas",   icon: ClipboardList   },
     { label: "Aulões",        href: "/colaborador/auloes",        icon: Library         },
     { label: "Turmas",        href: "/colaborador/turmas",        icon: Users2          },
     { type: "section", label: "Pessoas" },

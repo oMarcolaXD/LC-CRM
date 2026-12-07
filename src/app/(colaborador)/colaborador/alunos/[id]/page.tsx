@@ -968,7 +968,7 @@ export default async function StudentDetailPage({ params, searchParams }: Props)
                       </p>
                     </div>
                     <div className="flex items-center gap-1.5 shrink-0">
-                      <PaymentStatusSelector paymentId={pay.id} currentStatus={pay.status} />
+                      <PaymentStatusSelector paymentId={pay.id} currentStatus={pay.status} method={pay.method} />
                       <DeletePaymentButton paymentId={pay.id} />
                     </div>
                   </div>

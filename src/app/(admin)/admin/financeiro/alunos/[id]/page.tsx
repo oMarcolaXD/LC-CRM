@@ -195,7 +195,7 @@ function PaymentList({
                   hasGroup={!!p.installmentGroupId}
                 />
               )}
-              <PaymentStatusSelector paymentId={p.id} currentStatus={p.status} />
+              <PaymentStatusSelector paymentId={p.id} currentStatus={p.status} method={p.method} />
             </div>
           </div>
         )

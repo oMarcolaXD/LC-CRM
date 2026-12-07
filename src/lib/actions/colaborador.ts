@@ -808,7 +808,7 @@ export async function markPaymentPaidColaboradorAction(id: string, method?: stri
 
   const existing = await prisma.payment.findUnique({
     where:  { id },
-    select: { amount: true, method: true, installmentTotal: true },
+    select: { amount: true, method: true, installmentTotal: true, studentId: true },
   })
   if (!existing) throw new Error("Cobrança não encontrada")
 
@@ -825,6 +825,7 @@ export async function markPaymentPaidColaboradorAction(id: string, method?: stri
       feeAmount: calcFee(rates, forma, existing.installmentTotal ?? 1, Number(existing.amount)),
     },
   })
+  if (existing.studentId) revalidatePath(`/colaborador/alunos/${existing.studentId}`)
   revalidatePath("/colaborador/financeiro")
   revalidatePath("/admin/financeiro/pagamentos")
   revalidatePath("/admin/relatorios", "layout")
