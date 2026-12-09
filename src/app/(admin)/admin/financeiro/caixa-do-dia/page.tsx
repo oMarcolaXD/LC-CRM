@@ -138,11 +138,7 @@ export default async function CaixaDoDiaPage({ searchParams }: { searchParams: P
 
   return (
     <div className="max-w-5xl mx-auto space-y-6">
-      <PageHeader title="Caixa do dia" description="Tudo o que entrou e saiu no dia" backHref="/admin/financeiro">
-        <LinkButton href="/admin/financeiro/lancar" size="sm">
-          <Plus className="w-4 h-4 mr-1" /> Lançar recebimento
-        </LinkButton>
-      </PageHeader>
+      <PageHeader title="Caixa do dia" description="Tudo o que entrou e saiu no dia" backHref="/admin/financeiro" />
 
       {/* Navegação do dia */}
       <div className="flex flex-wrap items-center gap-2">
@@ -162,16 +158,19 @@ export default async function CaixaDoDiaPage({ searchParams }: { searchParams: P
         {dia !== hoje && (
           <Link href="?" className="h-9 px-3 inline-flex items-center rounded-lg text-sm text-primary hover:bg-accent">Hoje</Link>
         )}
-        <span className="text-sm font-medium ml-1">{rotulo}{dia === hoje && " · hoje"}</span>
+        <LinkButton href="/admin/financeiro/lancar" size="sm" className="ml-auto">
+          <Plus className="w-4 h-4 mr-1" /> Lançar recebimento
+        </LinkButton>
+        <p className="basis-full text-sm font-medium">{rotulo}{dia === hoje && " · hoje"}</p>
       </div>
 
       {/* Resumo */}
-      <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+      <div className="grid grid-cols-2 sm:grid-cols-3 gap-2 sm:gap-3">
         <Resumo titulo="Entrou" valor={brl(totalEntradas)} cls="text-green-600"
           sub={`${entradas.length} lançamento${entradas.length === 1 ? "" : "s"}${totalTaxas > 0 ? ` · taxas ~${brl(totalTaxas)}` : ""}`} />
         <Resumo titulo="Saiu" valor={brl(totalSaidas)} cls="text-red-600"
           sub={`${saidas.length} pagamento${saidas.length === 1 ? "" : "s"}`} />
-        <Resumo titulo="Saldo do dia" valor={brl(saldo)} cls={saldo >= 0 ? "text-primary" : "text-red-600"}
+        <Resumo wide titulo="Saldo do dia" valor={brl(saldo)} cls={saldo >= 0 ? "text-primary" : "text-red-600"}
           sub="entrou − saiu" />
       </div>
 
@@ -195,7 +194,7 @@ export default async function CaixaDoDiaPage({ searchParams }: { searchParams: P
                     )}
                   </td>
                   <td className="px-4 py-2 text-muted-foreground text-right">{f.qtd}×</td>
-                  <td className="px-4 py-2 text-right font-semibold tabular-nums">{brl(f.total)}</td>
+                  <td className="px-4 py-2 text-right font-semibold tabular-nums whitespace-nowrap">{brl(f.total)}</td>
                 </tr>
               ))}
               <tr className="border-t border-border bg-muted/40">
@@ -214,32 +213,22 @@ export default async function CaixaDoDiaPage({ searchParams }: { searchParams: P
         {entradas.length === 0 ? (
           <p className="px-4 pb-4 text-sm text-muted-foreground">Nada recebido neste dia.</p>
         ) : (
-          <div className="overflow-x-auto">
-            <table className="w-full text-sm">
-              <thead className="text-[11px] uppercase tracking-wide text-muted-foreground">
-                <tr className="border-t border-border">
-                  <th className="px-4 py-2 text-left font-medium">Aluno</th>
-                  <th className="px-4 py-2 text-left font-medium">O quê</th>
-                  <th className="px-4 py-2 text-left font-medium">Forma</th>
-                  <th className="px-4 py-2 text-right font-medium">Valor</th>
-                </tr>
-              </thead>
-              <tbody>
-                {entradas.map((e) => (
-                  <tr key={`${e.origem}-${e.id}`} className="border-t border-border">
-                    <td className="px-4 py-2">
-                      <Link href={`/admin/financeiro/alunos/${e.studentId}`} className="font-medium hover:underline">{e.aluno}</Link>
-                    </td>
-                    <td className="px-4 py-2 text-muted-foreground">
-                      {e.origem === "Cantina" && <span className="mr-1">🍪</span>}{e.descricao}
-                    </td>
-                    <td className={`px-4 py-2 ${e.forma === SEM_FORMA ? "text-orange-600" : ""}`}>{e.forma}</td>
-                    <td className="px-4 py-2 text-right font-medium tabular-nums">{brl(e.valor)}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
+          <ul>
+            {entradas.map((e) => (
+              <li key={`${e.origem}-${e.id}`} className="flex items-start gap-3 border-t border-border px-4 py-2.5 text-sm">
+                <div className="min-w-0 flex-1">
+                  <Link href={`/admin/financeiro/alunos/${e.studentId}`} className="font-medium hover:underline">{e.aluno}</Link>
+                  <p className="text-xs text-muted-foreground">
+                    {e.origem === "Cantina" && <span className="mr-1">🍪</span>}{e.descricao}
+                  </p>
+                </div>
+                <div className="shrink-0 text-right">
+                  <p className="font-semibold tabular-nums">{brl(e.valor)}</p>
+                  <p className={`text-xs ${e.forma === SEM_FORMA ? "text-orange-600" : "text-muted-foreground"}`}>{e.forma}</p>
+                </div>
+              </li>
+            ))}
+          </ul>
         )}
       </section>
 
@@ -253,9 +242,9 @@ export default async function CaixaDoDiaPage({ searchParams }: { searchParams: P
             <tbody>
               {saidas.map((s) => (
                 <tr key={`${s.tipo}-${s.id}`} className="border-t border-border">
-                  <td className="px-4 py-2 font-medium">{s.descricao}</td>
-                  <td className="px-4 py-2 text-muted-foreground">{s.detalhe}</td>
-                  <td className="px-4 py-2 text-right font-medium tabular-nums text-red-600">{brl(s.valor)}</td>
+                  <td className="px-4 py-2 font-medium">{s.descricao}<span className="block sm:hidden text-xs font-normal text-muted-foreground">{s.detalhe}</span></td>
+                  <td className="px-4 py-2 text-muted-foreground hidden sm:table-cell">{s.detalhe}</td>
+                  <td className="px-4 py-2 text-right font-medium tabular-nums text-red-600 whitespace-nowrap">{brl(s.valor)}</td>
                 </tr>
               ))}
             </tbody>
@@ -266,11 +255,12 @@ export default async function CaixaDoDiaPage({ searchParams }: { searchParams: P
   )
 }
 
-function Resumo({ titulo, valor, sub, cls }: { titulo: string; valor: string; sub: string; cls: string }) {
+function Resumo({ titulo, valor, sub, cls, wide }: { titulo: string; valor: string; sub: string; cls: string; wide?: boolean }) {
+  // No celular: Entrou e Saiu lado a lado, Saldo na largura toda embaixo
   return (
-    <div className="rounded-xl border border-border bg-card p-4">
-      <p className="text-[11px] uppercase tracking-wide text-muted-foreground">{titulo}</p>
-      <p className={`text-2xl font-bold tabular-nums mt-1 ${cls}`}>{valor}</p>
+    <div className={`rounded-xl border border-border bg-card p-3 sm:p-4 min-w-0 ${wide ? "col-span-2 sm:col-span-1" : ""}`}>
+      <p className="text-[10px] sm:text-[11px] uppercase tracking-wide text-muted-foreground">{titulo}</p>
+      <p className={`text-lg sm:text-2xl font-bold tabular-nums mt-1 whitespace-nowrap ${cls}`}>{valor}</p>
       <p className="text-[11px] text-muted-foreground mt-0.5">{sub}</p>
     </div>
   )
