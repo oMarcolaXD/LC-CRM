@@ -27,6 +27,7 @@ import { dividirParcelas } from "@/lib/course"
 import { operacoesDeDevolucao } from "@/lib/package-refund"
 import { consomePacote } from "@/lib/package-ledger"
 import { aulasDe } from "@/lib/lessons"
+import { requireCollaboratorOrAdmin } from "@/lib/guards"
 
 /** Carrega as regras de taxa de cartão ativas (para snapshot em Payment.feeAmount). */
 async function loadFeeRates(): Promise<FeeRate[]> {
@@ -67,13 +68,6 @@ const pastPaymentSchema = z.object({
   method:      z.string().optional(),
   description: z.string().optional(),
 })
-
-async function requireCollaboratorOrAdmin() {
-  const session = await auth()
-  if (!session?.user) throw new Error("Sem permissão")
-  if (!["ADMIN", "COLLABORATOR"].includes(session.user.role)) throw new Error("Sem permissão")
-  return session
-}
 
 // ─── Cadastrar Aluno (com responsável opcional) ────────────────────────────────
 

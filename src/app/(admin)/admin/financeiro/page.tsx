@@ -1,5 +1,5 @@
 import { prisma }      from "@/lib/prisma"
-import { getPayoutAlerts } from "@/lib/actions/financeiro"
+import { getPayoutAlerts } from "@/lib/payouts"
 import { whereAVencer, whereVencida } from "@/lib/payments"
 import { wherePacoteUtilizavel } from "@/lib/packages"
 import { aulasDeMinutos, fmtAulas, AULA_WHERE } from "@/lib/lessons"

@@ -1,4 +1,5 @@
 import { prisma }       from "@/lib/prisma"
+import { saldoDisponivel } from "@/lib/packages"
 import { PageHeader }   from "@/components/shared/page-header"
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 import { Badge }        from "@/components/ui/badge"
@@ -59,11 +60,8 @@ export default async function AgendamentosPage({ searchParams }: PageProps) {
           include: {
             user:     true,
             guardian: { include: { user: true } },
-            packages: {
-              where:   { status: "ACTIVE" },
-              orderBy: { purchaseDate: "desc" },
-              take:    1,
-            },
+            // Todos os ativos: o saldo é a soma (ver saldoDisponivel)
+            packages: { where: { status: "ACTIVE" } },
           },
         },
         teacher: { include: { user: true } },
@@ -125,9 +123,8 @@ export default async function AgendamentosPage({ searchParams }: PageProps) {
       return lStart < reqEnd && lEnd > reqStart
     })
 
-    const pkg             = r.student.packages[0]
-    const remainingLessons = pkg ? Number(pkg.remainingLessons) : null
-    const packageExpired  = !pkg
+    const remainingLessons = r.student.packages.length ? saldoDisponivel(r.student.packages) : null
+    const packageExpired  = r.student.packages.length === 0
 
     return {
       id:              r.id,

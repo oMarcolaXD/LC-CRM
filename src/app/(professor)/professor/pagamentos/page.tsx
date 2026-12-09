@@ -5,7 +5,7 @@ import { PageHeader }  from "@/components/shared/page-header"
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 import { Badge }       from "@/components/ui/badge"
 import { Wallet, TrendingUp, BookOpen } from "lucide-react"
-import { computePayout } from "@/lib/actions/financeiro"
+import { computePayout } from "@/lib/payouts"
 import { fmtAulas } from "@/lib/lessons"
 
 function brl(v: number) { return v.toLocaleString("pt-BR", { style: "currency", currency: "BRL" }) }

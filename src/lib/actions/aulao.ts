@@ -14,13 +14,7 @@ import {
   findSeriesConflicts, seriesConflictMessage,
 } from "@/lib/scheduling"
 import { daysBetween, shiftDay } from "@/lib/recurrence"
-
-async function requireCollaboratorOrAdmin() {
-  const session = await auth()
-  if (!session?.user) throw new Error("Sem permissão")
-  if (!["ADMIN", "COLLABORATOR"].includes(session.user.role)) throw new Error("Sem permissão")
-  return session
-}
+import { requireCollaboratorOrAdmin } from "@/lib/guards"
 
 const REVALIDATE_PATHS = [
   "/colaborador/auloes",

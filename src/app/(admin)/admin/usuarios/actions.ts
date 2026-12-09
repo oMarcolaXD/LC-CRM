@@ -1,7 +1,7 @@
 "use server"
 
 import { prisma }           from "@/lib/prisma"
-import { auth, esquecerPapel } from "@/lib/auth"
+import { esquecerPapel } from "@/lib/auth"
 import { createUserSchema, updateUserSchema } from "@/lib/validations/user"
 import { revalidatePath }   from "next/cache"
 import { redirect }         from "next/navigation"
@@ -10,6 +10,7 @@ import { sendWelcomeEmail } from "@/lib/email"
 import { normalizeGrade } from "@/lib/constants/grades"
 import { gerarRA }        from "@/lib/ra"
 import type { Role, EducationLevel, TeacherMode } from "@prisma/client"
+import { requireAdmin, requireCollaboratorOrAdmin } from "@/lib/guards"
 
 function generateStudentPassword(): string {
   const upper   = "ABCDEFGHJKLMNPQRSTUVWXYZ"
@@ -19,19 +20,6 @@ function generateStudentPassword(): string {
   const rand = (s: string) => s[Math.floor(Math.random() * s.length)]
   const body = Array.from({ length: 4 }, () => rand(lower)).join("")
   return rand(upper) + body + rand(digits) + rand(digits) + rand(special)
-}
-
-async function requireAdmin() {
-  const session = await auth()
-  if (session?.user?.role !== "ADMIN") throw new Error("Sem permissão")
-  return session
-}
-
-async function requireAdminOrCollaborator() {
-  const session = await auth()
-  const role = session?.user?.role
-  if (role !== "ADMIN" && role !== "COLLABORATOR") throw new Error("Sem permissão")
-  return session
 }
 
 async function guardAdminAccount(targetId: string, sessionUserId: string) {
@@ -94,7 +82,7 @@ export async function createUserAction(
   _prevState: UserFormState,
   formData: FormData,
 ): Promise<UserFormState> {
-  const session    = await requireAdminOrCollaborator()
+  const session    = await requireCollaboratorOrAdmin()
   const callerRole = session!.user.role
 
   const raw    = Object.fromEntries(formData)

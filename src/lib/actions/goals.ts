@@ -2,6 +2,7 @@
 
 import { revalidatePath } from "next/cache"
 import { prisma }         from "@/lib/prisma"
+import { auth }           from "@/lib/auth"
 import { z }              from "zod"
 
 const GoalSchema = z.object({
@@ -13,6 +14,11 @@ const GoalSchema = z.object({
 })
 
 export async function upsertMonthlyGoal(formData: FormData) {
+  // Metas são do admin. Antes não havia checagem: qualquer usuário logado
+  // (professor, aluno) podia gravar as metas do mês.
+  const session = await auth()
+  if (session?.user?.role !== "ADMIN") return { error: "Sem permissão" }
+
   const raw = GoalSchema.safeParse({
     year:         formData.get("year"),
     month:        formData.get("month"),
@@ -36,15 +42,3 @@ export async function upsertMonthlyGoal(formData: FormData) {
   return { success: true }
 }
 
-export async function getGoalsForYear(year: number) {
-  return prisma.monthlyGoal.findMany({
-    where:   { year },
-    orderBy: { month: "asc" },
-  })
-}
-
-export async function getGoalForMonth(year: number, month: number) {
-  return prisma.monthlyGoal.findUnique({
-    where: { year_month: { year, month } },
-  })
-}

@@ -9,18 +9,13 @@
 // no DRE sem nenhuma expansão em tempo de consulta.
 
 import { prisma } from "@/lib/prisma"
-import { auth } from "@/lib/auth"
 import { revalidatePath } from "next/cache"
 import { randomUUID } from "crypto"
 import { addMonths, startOfMonth } from "date-fns"
 import { comResultado, type ActionResult } from "@/lib/action-result"
 import { expenseSchema, type ExpenseInput } from "@/lib/expenses"
 import type { ExpenseCategory, ExpenseRecurrence } from "@prisma/client"
-
-async function requireAdmin() {
-  const session = await auth()
-  if (session?.user?.role !== "ADMIN") throw new Error("Sem permissão")
-}
+import { requireAdmin } from "@/lib/guards"
 
 /** "YYYY-MM" → 1º dia do mês, em horário local. */
 function competenciaToDate(v: string): Date {

@@ -1,16 +1,9 @@
 "use server"
 
 import { prisma }         from "@/lib/prisma"
-import { auth }           from "@/lib/auth"
 import { revalidatePath } from "next/cache"
 import { EducationLevel, TeacherMode } from "@prisma/client"
-
-async function requireCollaboratorOrAdmin() {
-  const session = await auth()
-  if (!session?.user) throw new Error("Sem permissão")
-  if (!["ADMIN", "COLLABORATOR"].includes(session.user.role)) throw new Error("Sem permissão")
-  return session
-}
+import { requireCollaboratorOrAdmin } from "@/lib/guards"
 
 // ─── Atualizar matérias e níveis de um professor ──────────────────────────────
 

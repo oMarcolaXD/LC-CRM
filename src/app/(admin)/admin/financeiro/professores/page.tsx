@@ -1,7 +1,7 @@
 import { prisma }      from "@/lib/prisma"
 import { PageHeader }  from "@/components/shared/page-header"
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
-import { computePayouts, getPayoutAlerts } from "@/lib/actions/financeiro"
+import { computePayouts, getPayoutAlerts } from "@/lib/payouts"
 import { PayoutRow }   from "./payout-row"
 import { Wallet, AlertTriangle } from "lucide-react"
 

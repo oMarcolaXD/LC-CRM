@@ -24,6 +24,7 @@ const ERROR_MESSAGES: Record<string, string> = {
 
 export function LoginForm({ error }: { error?: string }) {
   const [showPassword, setShowPassword] = useState(false)
+  const [showForgot, setShowForgot]     = useState(false)
   const message = error ? (ERROR_MESSAGES[error] ?? "Erro ao fazer login. Tente novamente.") : null
 
   return (
@@ -54,10 +55,21 @@ export function LoginForm({ error }: { error?: string }) {
         <div className="space-y-1.5">
           <div className="flex items-center justify-between">
             <Label htmlFor="password" className="font-sub font-medium text-sm">Senha</Label>
-            <Link href="/esqueci-senha" className="text-xs text-primary hover:underline">
+            {/* Não existe recuperação por e-mail (o link ia para uma página que
+                nunca existiu). Quem usa o sistema é a equipe: o admin redefine. */}
+            <button
+              type="button"
+              onClick={() => setShowForgot((v) => !v)}
+              className="text-xs text-primary hover:underline"
+            >
               Esqueci minha senha
-            </Link>
+            </button>
           </div>
+          {showForgot && (
+            <p className="text-xs text-muted-foreground rounded-lg bg-muted px-3 py-2">
+              Peça a um administrador para redefinir sua senha em <strong>Usuários</strong>.
+            </p>
+          )}
           <div className="relative">
             <Lock className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground pointer-events-none" />
             <Input

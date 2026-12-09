@@ -1,14 +1,9 @@
 "use server"
 
 import { prisma }         from "@/lib/prisma"
-import { auth }           from "@/lib/auth"
 import { revalidatePath } from "next/cache"
 import { z }              from "zod"
-
-async function requireAdmin() {
-  const session = await auth()
-  if (session?.user?.role !== "ADMIN") throw new Error("Sem permissão")
-}
+import { requireAdmin } from "@/lib/guards"
 
 const subjectSchema = z.object({
   name:  z.string().min(2, "Nome deve ter ao menos 2 caracteres").max(60),

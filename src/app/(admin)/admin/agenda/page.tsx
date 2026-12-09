@@ -1,4 +1,5 @@
 import { prisma }        from "@/lib/prisma"
+import { saldoDisponivel } from "@/lib/packages"
 import { AgendaGrid }    from "@/app/(colaborador)/colaborador/agenda/agenda-grid"
 import type { TeacherCol, LessonSlot, AvailSlot, StudentOption } from "@/app/(colaborador)/colaborador/agenda/agenda-grid"
 import { getRoomCount }  from "@/lib/config"
@@ -67,11 +68,8 @@ export default async function AdminAgendaPage({ searchParams }: AgendaPageProps)
     prisma.student.findMany({
       where: { OR: [{ userId: null }, { user: { active: true } }] },
       include: {
-        packages: {
-          where:   { status: "ACTIVE" },
-          orderBy: { purchaseDate: "desc" },
-          take:    1,
-        },
+        // Todos os ativos: o saldo é a soma (ver saldoDisponivel)
+        packages: { where: { status: "ACTIVE" } },
         guardian: { select: { user: { select: { name: true } } } },
       },
       orderBy: { name: "asc" },
@@ -125,7 +123,7 @@ export default async function AdminAgendaPage({ searchParams }: AgendaPageProps)
   const students: StudentOption[] = studentsRaw.map(s => ({
     id:               s.id,
     name:             s.name ?? "Aluno",
-    remainingLessons: Number(s.packages[0]?.remainingLessons ?? 0),
+    remainingLessons: saldoDisponivel(s.packages),
     guardianName:     s.guardian?.user.name ?? null,
   }))
 

@@ -40,18 +40,12 @@ import {
   consomePacote, saldosDosAlunos, operacoesDeDebito, operacoesDeDebitoComSaldo, operacoesDeDebitoNoPacote,
 } from "@/lib/package-ledger"
 import type { Availability }   from "@/lib/availability"
+import { requireCollaboratorOrAdmin } from "@/lib/guards"
 
 // ─── Helpers ──────────────────────────────────────────────────────────────────
 
 /** Uma aula de 2h custa 2 aulas do pacote — ver src/lib/lessons.ts. */
 const lessonCost = aulasDe
-
-async function requireCollaboratorOrAdmin() {
-  const session = await auth()
-  if (!session?.user) throw new Error("Sem permissão")
-  if (!["ADMIN", "COLLABORATOR"].includes(session.user.role)) throw new Error("Sem permissão")
-  return session
-}
 
 // ─── Aprovar solicitação de aula ──────────────────────────────────────────────
 

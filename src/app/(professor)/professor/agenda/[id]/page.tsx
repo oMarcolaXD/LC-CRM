@@ -46,7 +46,7 @@ interface LessonDetailProps {
 
 export default async function LessonDetailPage({ params }: LessonDetailProps) {
   const { id } = await params
-  await auth()
+  const session = await auth()
 
   const lesson = await prisma.lesson.findUnique({
     where:   { id },
@@ -58,6 +58,9 @@ export default async function LessonDetailPage({ params }: LessonDetailProps) {
     },
   })
   if (!lesson) notFound()
+  // Professor só vê as próprias aulas. Antes, trocando o id no endereço, um
+  // professor abria a aula de outro (com nome e contato do aluno). Admin vê todas.
+  if (session?.user?.role !== "ADMIN" && lesson.teacher.userId !== session?.user?.id) notFound()
 
   const isCompleted = ["COMPLETED", "CANCELLED", "MISSED"].includes(lesson.status)
   const gcUrl       = buildGoogleCalendarUrl(lesson)

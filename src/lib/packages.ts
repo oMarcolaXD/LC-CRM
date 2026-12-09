@@ -72,3 +72,17 @@ export const PACOTE_LABEL: Record<SituacaoPacote, string> = {
   EXHAUSTED: "Esgotado",
   EXPIRED:   "Expirado",
 }
+
+/**
+ * Saldo de aulas do aluno: soma de TODOS os pacotes utilizáveis. É o mesmo
+ * número que o agendamento usa (package-ledger.ts desconta do mais antigo
+ * primeiro). Antes as telas pegavam só o pacote ativo mais novo: com dois
+ * pacotes ativos mostravam saldo menor, ou "sem saldo" quando o mais novo
+ * estava zerado.
+ */
+export function saldoDisponivel(pacotes: PacoteBase[], now?: Date): number {
+  const total = pacotes
+    .filter((p) => pacoteUtilizavel(p, now))
+    .reduce((s, p) => s + Number(p.remainingLessons), 0)
+  return Math.round(total * 10) / 10
+}

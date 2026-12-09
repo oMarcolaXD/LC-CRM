@@ -1,4 +1,6 @@
 import { prisma }             from "@/lib/prisma"
+import { saldoDisponivel } from "@/lib/packages"
+import type { PackageStatus } from "@prisma/client"
 import { getNotificationStatus } from "@/lib/notifications/status"
 import { NotificationConfigWarning } from "@/components/shared/notification-config-warning"
 import { DayStarterBanner }   from "@/components/shared/day-starter-banner"
@@ -53,7 +55,7 @@ function mapToLessonSlot(
         name: string
         user: { name: string } | null
         guardian: { id: string; user: { name: string } } | null
-        packages: { remainingLessons: number | { toNumber(): number } }[]
+        packages: { status: PackageStatus; remainingLessons: unknown; expiresAt: Date | null }[]
       }
     }[]
     subject: { name: string } | null
@@ -67,11 +69,11 @@ function mapToLessonSlot(
   const isSpecial  = lessonType === "AULAO" || lessonType === "COMPROMISSO"
   const studentName = first?.student.name ?? (isSpecial ? "" : "Aluno")
   const isGroup     = l.participants.length > 1 || lessonType === "GROUP"
-  const pkg         = first?.student.packages?.[0]
+  const pacotes     = first?.student.packages ?? []
   const packageStatus: LessonSlot["packageStatus"] =
     isSpecial                  ? "pago"     :
-    !pkg                       ? "pendente" :
-    Number(pkg.remainingLessons) > 0   ? "pago"     : "atrasado"
+    pacotes.length === 0             ? "pendente" :
+    saldoDisponivel(pacotes) > 0     ? "pago"     : "atrasado"
   return {
     id:            l.id,
     teacherId:     l.teacherId,
@@ -117,11 +119,8 @@ export default async function ColaboradorAgendaPage({ searchParams }: AgendaPage
           include: {
             user:     true,
             guardian: { include: { user: true } },
-            packages: {
-              where:   { status: "ACTIVE" },
-              orderBy: { purchaseDate: "desc" },
-              take:    1,
-            },
+            // Todos os ativos: o saldo é a soma (ver saldoDisponivel)
+            packages: { where: { status: "ACTIVE" } },
           },
         },
       },
@@ -147,11 +146,8 @@ export default async function ColaboradorAgendaPage({ searchParams }: AgendaPage
     getRoomCount(),
     prisma.student.findMany({
       include: {
-        packages: {
-          where:   { status: "ACTIVE" },
-          orderBy: { purchaseDate: "desc" },
-          take:    1,
-        },
+        // Todos os ativos: o saldo é a soma (ver saldoDisponivel)
+        packages: { where: { status: "ACTIVE" } },
         // Nome do responsável: a busca dos seletores acha o aluno por ele também
         guardian: { select: { user: { select: { name: true } } } },
       },
@@ -270,8 +266,7 @@ export default async function ColaboradorAgendaPage({ searchParams }: AgendaPage
       const guardianName  = guardian?.user.name ?? student.name ?? "Responsável"
       const guardianFirst = guardianName.split(" ")[0]
       const teacherFirst  = lesson.teacher.user.name.split(" ")[0]
-      const pkg      = student.packages[0]
-      const isOverdue = !pkg || Number(pkg.remainingLessons) <= 0
+      const isOverdue = saldoDisponivel(student.packages) <= 0
       const phone    = guardian?.user.phone ?? student.user?.phone ?? null
       const email    = guardian?.user.email ?? student.user?.email ?? null
 
@@ -371,7 +366,7 @@ export default async function ColaboradorAgendaPage({ searchParams }: AgendaPage
   const students: StudentOption[] = studentsRaw.map(s => ({
     id:               s.id,
     name:             s.name,
-    remainingLessons: Number(s.packages[0]?.remainingLessons ?? 0),
+    remainingLessons: saldoDisponivel(s.packages),
     guardianName:     s.guardian?.user.name ?? null,
   }))
 

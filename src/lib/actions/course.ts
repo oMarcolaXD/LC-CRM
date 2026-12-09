@@ -11,7 +11,6 @@
 
 import { prisma }         from "@/lib/prisma"
 import type { Prisma }    from "@prisma/client"
-import { auth }           from "@/lib/auth"
 import { revalidatePath } from "next/cache"
 import { randomUUID }     from "crypto"
 import { addMonths }      from "date-fns"
@@ -23,13 +22,7 @@ import {
 } from "@/lib/scheduling"
 import { gerarEncontros, dividirParcelas } from "@/lib/course"
 import { comResultado, type ActionResult } from "@/lib/action-result"
-
-async function requireCollaboratorOrAdmin() {
-  const session = await auth()
-  const role = session?.user?.role
-  if (role !== "ADMIN" && role !== "COLLABORATOR") throw new Error("Sem permissão")
-  return session!
-}
+import { requireCollaboratorOrAdmin } from "@/lib/guards"
 
 function revalidateTurmas(courseId?: string) {
   revalidatePath("/colaborador/turmas")
@@ -509,15 +502,3 @@ export async function addCourseLessonAction(input: {
 }
 
 // ─── Consultas ────────────────────────────────────────────────────────────────
-
-/** Turmas ativas de um aluno — usado na ficha do aluno. */
-export async function getActiveCoursesForStudent(studentId: string) {
-  return prisma.course.findMany({
-    where: {
-      status:      "ACTIVE",
-      enrollments: { some: { studentId } },
-    },
-    include: { teacher: { include: { user: true } }, subject: true },
-    orderBy: { startDate: "asc" },
-  })
-}
