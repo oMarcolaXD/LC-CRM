@@ -24,6 +24,9 @@ import { temMetodo }      from "@/lib/payments"
 import { mapLimit, SEND_CONCURRENCY } from "@/lib/concurrency"
 import { addMonths }      from "date-fns"
 import { dividirParcelas } from "@/lib/course"
+import { operacoesDeDevolucao } from "@/lib/package-refund"
+import { consomePacote } from "@/lib/package-ledger"
+import { aulasDe } from "@/lib/lessons"
 
 /** Carrega as regras de taxa de cartão ativas (para snapshot em Payment.feeAmount). */
 async function loadFeeRates(): Promise<FeeRate[]> {
@@ -1131,12 +1134,24 @@ export async function deleteLessonAction(lessonId: string) {
   // compromisso) também pode ser excluída.
   const lesson = await prisma.lesson.findUnique({
     where:  { id: lessonId },
-    select: { id: true, participants: { select: { studentId: true } } },
+    select: {
+      id: true, status: true, duration: true, lessonType: true, courseId: true, priceOverride: true,
+      participants: { select: { studentId: true } },
+    },
   })
   if (!lesson) throw new Error("Aula não encontrada")
   const participants = lesson.participants
 
-  await prisma.lesson.delete({ where: { id: lessonId } })
+  // Excluir a aula = ela nunca existiu: o que ela descontou volta ao pacote de
+  // cada aluno. Aula cancelada já devolveu. Antes, excluir não devolvia nada.
+  const devolucoes = lesson.status !== "CANCELLED" && consomePacote(lesson)
+    ? (await Promise.all(participants.map((p) => operacoesDeDevolucao(p.studentId, aulasDe(lesson.duration))))).flat()
+    : []
+
+  await prisma.$transaction([
+    prisma.lesson.delete({ where: { id: lessonId } }),
+    ...devolucoes,
+  ])
 
   for (const p of participants) {
     revalidatePath(`/colaborador/alunos/${p.studentId}`)

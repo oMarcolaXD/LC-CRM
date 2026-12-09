@@ -13,7 +13,7 @@ import {
   ChevronLeft, ChevronRight, CalendarDays, CalendarRange, LayoutGrid, CalendarPlus,
   CheckCircle2, XCircle, UserX, MessageCircle, BellRing,
   Loader2, Wifi, MapPin, Clock, Plus, Building2, Home, AlertCircle, Users,
-  CreditCard, User, GraduationCap, StickyNote, Printer, type LucideIcon,
+  CreditCard, User, GraduationCap, StickyNote, Printer, ArrowRight, type LucideIcon,
 } from "lucide-react"
 import { Button }                  from "@/components/ui/button"
 import {
@@ -22,6 +22,7 @@ import {
   approveRequestAction,
   rejectRequestAction,
   moverAulaAction,
+  mudarDuracaoAction,
 } from "@/lib/actions/lesson-request"
 import {
   confirmLessonAction,
@@ -908,6 +909,8 @@ function LessonBlock({
   onSelect,
   onArrastar,
   sendoArrastada,
+  onEsticar,
+  duracaoVisual,
 }: {
   lesson:   LessonSlot
   onSelect: (l: LessonSlot) => void
@@ -916,8 +919,12 @@ function LessonBlock({
    *  navegador — no Windows com zoom de tela (125%…) o nativo erra a posição. */
   onArrastar?:    (l: LessonSlot, e: React.PointerEvent<HTMLDivElement>) => void
   sendoArrastada?: boolean
+  /** Apertou a alça de baixo do card: esticar/encolher a duração. */
+  onEsticar?:     (l: LessonSlot, e: React.PointerEvent<HTMLDivElement>) => void
+  /** Duração mostrada enquanto a alça está sendo puxada (antes de salvar). */
+  duracaoVisual?: number
 }) {
-  const height = Math.max(px(lesson.duration), 32)
+  const height = Math.max(px(duracaoVisual ?? lesson.duration), 32)
 
   // ── ANOTAÇÃO: faixa fina no topo do horário ───────────────────────────────
   // Ela não segura o horário, então também não pode tapar o slot: ocupa só uma
@@ -1009,10 +1016,26 @@ function LessonBlock({
       // ele cancela o nosso e o card não sai do lugar.
       draggable={false}
       onDragStart={(e) => e.preventDefault()}
-      title={movivel ? "Clique para ver · arraste para mudar professor/horário" : undefined}
+      title={movivel ? "Clique para ver · arraste para mudar professor/horário · puxe a borda de baixo para mudar a duração" : undefined}
       style={{ top: px(lesson.startMin - START * 60), height, left: 3, right: 3 }}
-      className={`absolute rounded-lg border overflow-hidden select-none ${movivel ? "cursor-grab" : "cursor-pointer"} transition-opacity hover:opacity-85 ${sendoArrastada ? "opacity-40 ring-2 ring-primary" : ""} ${bg} ${text} ${border}`}
+      className={`group/aula absolute rounded-lg border overflow-hidden select-none ${movivel ? "cursor-grab" : "cursor-pointer"} transition-opacity hover:opacity-85 ${sendoArrastada ? "opacity-40 ring-2 ring-primary" : ""} ${duracaoVisual != null ? "z-30 ring-2 ring-primary shadow-lg !opacity-100" : ""} ${bg} ${text} ${border}`}
     >
+      {/* Esticando: mostra a nova duração em destaque, já em "aulas" */}
+      {/* Alça para esticar/encolher (só aparece ao passar o mouse) */}
+      {movivel && onEsticar && (
+        <div
+          onPointerDown={(e) => {
+            if (e.button !== 0) return
+            e.stopPropagation()
+            onEsticar(lesson, e)
+          }}
+          onClick={(e) => e.stopPropagation()}
+          title="Puxe para baixo para aumentar a aula (ou para cima para diminuir)"
+          className="absolute inset-x-0 bottom-0 z-20 flex h-2.5 cursor-ns-resize items-end justify-center pb-[2px]"
+        >
+          <span className={`h-[3px] w-8 rounded-full bg-current transition-opacity ${duracaoVisual != null ? "opacity-70" : "opacity-0 group-hover/aula:opacity-50"}`} />
+        </div>
+      )}
       <div className="flex h-full flex-col px-1.5 pt-0.5 pb-0.5">
         {/* Horário + modo + bolinhas de confirmação na MESMA linha: o card de
             1h cabe inteiro mesmo com a hora mais baixa (agenda compacta). */}
@@ -1042,6 +1065,178 @@ function LessonBlock({
 // ─── Modal: confirmar aula arrastada ─────────────────────────────────────────
 
 const hhmm = (min: number) => `${String(Math.floor(min / 60)).padStart(2, "0")}:${String(min % 60).padStart(2, "0")}`
+/** 90 → "1h30", 60 → "1h", 30 → "30 min" */
+const fmtDuracao = (min: number) =>
+  min < 60 ? `${min} min` : `${Math.floor(min / 60)}h${min % 60 ? String(min % 60).padStart(2, "0") : ""}`
+/** 90 → "1,5 aula", 120 → "2 aulas" (regra da casa: 60 min = 1 aula) */
+const fmtQtdAulas = (min: number) => {
+  const n = min / 60
+  return `${String(n).replace(".", ",")} aula${n > 1 ? "s" : ""}`
+}
+
+/** Pela agenda, a aula vai de 30 min a 3h. Mais que isso, só editando a aula. */
+const DURACAO_MIN_ARRASTE = 30
+const DURACAO_MAX_ARRASTE = 180
+
+// ─── Indicador visual enquanto a aula é esticada ─────────────────────────────
+// Fica na coluna do professor, por cima da grade: marca onde a aula terminava,
+// pinta o pedaço que entra (laranja) ou sai (azul) e mostra, em letra grande,
+// quantas aulas ela passa a ter — e avisa quando bateu no limite.
+
+type MotivoLimite = "proxima" | "3h" | "fim"
+
+function IndicadorEsticar({ lesson, duracao, max, motivo }: {
+  lesson: LessonSlot; duracao: number; max: number; motivo: MotivoLimite
+}) {
+  const ini     = lesson.startMin
+  const fimOrig = ini + lesson.duration
+  const fimNovo = ini + duracao
+  const diff    = (duracao - lesson.duration) / 60
+  const top     = (m: number) => px(m - START * 60)
+  const noLimite = duracao === max && duracao > lesson.duration
+  const longa    = duracao > 120
+  const MOTIVO: Record<MotivoLimite, string> = {
+    proxima: `próxima aula às ${hhmm(ini + max)}`,
+    "3h":    "máximo de 3h pela agenda",
+    fim:     "fim do horário da agenda",
+  }
+
+  return (
+    <div className="pointer-events-none absolute inset-0 z-40">
+      {/* Pedaço que entra (listrado laranja) ou que sai (listrado azul) */}
+      {diff !== 0 && (
+        <div
+          className="absolute"
+          style={{
+            top: top(Math.min(fimOrig, fimNovo)), height: px(Math.abs(fimNovo - fimOrig)), left: 3, right: 3,
+            backgroundImage: `repeating-linear-gradient(45deg, ${diff > 0 ? "rgba(251,133,0,.45)" : "rgba(2,132,199,.35)"} 0 6px, transparent 6px 12px)`,
+            border: `2px dashed ${diff > 0 ? "#FB8500" : "#0284c7"}`,
+            borderRadius: 8,
+          }}
+        />
+      )}
+      {/* Onde a aula terminava */}
+      <div className="absolute left-0 right-0 border-t-2 border-dashed border-foreground/60" style={{ top: top(fimOrig) }}>
+        <span className="absolute right-1 -top-2.5 rounded bg-foreground/80 px-1 text-[9px] font-semibold text-background">
+          antes: até {hhmm(fimOrig)}
+        </span>
+      </div>
+      {/* Balão com o resultado, logo abaixo do novo fim */}
+      <div
+        className={`absolute left-1 right-1 rounded-lg px-2 py-1.5 text-center shadow-xl ring-2 ${
+          diff === 0 ? "bg-background ring-border text-foreground"
+          : longa      ? "bg-amber-500 ring-amber-600 text-white"
+          : diff > 0   ? "bg-primary ring-primary text-white"
+          : "bg-sky-600 ring-sky-700 text-white"
+        }`}
+        style={{ top: top(fimNovo) + 4 }}
+      >
+        <p className="text-[15px] font-black leading-tight">{fmtQtdAulas(duracao)}</p>
+        <p className="text-[10px] font-semibold leading-tight opacity-95">
+          {diff === 0 ? "sem mudança — solte para cancelar"
+            : `${diff > 0 ? "+" : "−"}${fmtQtdAulas(Math.abs(diff) * 60)} · ${hhmm(ini)}–${hhmm(fimNovo)}`}
+        </p>
+        {longa && <p className="mt-0.5 text-[10px] font-bold leading-tight">⚠ aula longa ({fmtDuracao(duracao)})</p>}
+        {noLimite && <p className="mt-0.5 text-[10px] font-bold leading-tight">⛔ limite: {MOTIVO[motivo]}</p>}
+        <p className="mt-0.5 text-[9px] leading-tight opacity-80">Esc cancela</p>
+      </div>
+    </div>
+  )
+}
+
+// ─── Modal: confirmar nova duração (card esticado) ───────────────────────────
+
+function EsticarAulaDialog({
+  lesson, duracao, onClose, onSalva,
+}: {
+  lesson:  LessonSlot
+  duracao: number
+  onClose: () => void
+  onSalva: () => void
+}) {
+  const [pending, start] = useTransition()
+  const nomeAluno = lesson.studentName || lesson.title || "Aula"
+  const diff = (duracao - lesson.duration) / 60
+  const longa = duracao > 120
+  // Aula longa: só salva depois de marcar que conferiu (evita 3h por engano)
+  const [conferiu, setConferiu] = useState(false)
+
+  function salvar() {
+    start(async () => {
+      try {
+        ouFalhe(await mudarDuracaoAction({ lessonId: lesson.id, duration: duracao }))
+        const original = lesson.duration
+        // Rede de segurança: dá para voltar atrás por alguns segundos
+        toast.success(`Aula de ${nomeAluno.split(" ")[0]} agora tem ${fmtQtdAulas(duracao)} (${fmtDuracao(duracao)})`, {
+          duration: 10000,
+          action: {
+            label: "Desfazer",
+            onClick: async () => {
+              try {
+                ouFalhe(await mudarDuracaoAction({ lessonId: lesson.id, duration: original }))
+                toast.success(`Desfeito: a aula voltou a ter ${fmtQtdAulas(original)}`)
+                onSalva()
+              } catch (e) {
+                toast.error(mensagemDeErro(e, "Não foi possível desfazer"))
+              }
+            },
+          },
+        })
+        onSalva()
+      } catch (e) {
+        toast.error(mensagemDeErro(e, "Não foi possível mudar a duração"))
+      }
+    })
+  }
+
+  return (
+    <Dialog open onOpenChange={(o) => { if (!o) onClose() }}>
+      <DialogContent className="sm:max-w-md">
+        <DialogHeader>
+          <DialogTitle>{diff > 0 ? "Aumentar a aula?" : "Diminuir a aula?"}</DialogTitle>
+        </DialogHeader>
+        <div className="space-y-3 text-sm">
+          <p className="font-semibold">
+            {nomeAluno}{lesson.isGroupLesson && lesson.groupSize ? ` (+${lesson.groupSize - 1} no grupo)` : ""}
+            <span className="font-normal text-muted-foreground"> · {lesson.subjectName}</span>
+          </p>
+          <div className="grid grid-cols-[1fr_auto_1fr] items-center gap-2 text-center">
+            <div className="rounded-lg border border-border bg-muted/30 p-2">
+              <p className="text-[11px] uppercase text-muted-foreground">Antes</p>
+              <p className="text-lg font-bold">{fmtQtdAulas(lesson.duration)}</p>
+              <p className="text-xs text-muted-foreground">{hhmm(lesson.startMin)} – {hhmm(lesson.startMin + lesson.duration)}</p>
+            </div>
+            <ArrowRight className="w-4 h-4 text-muted-foreground" />
+            <div className={`rounded-lg border-2 p-2 ${diff > 0 ? "border-primary bg-primary/5" : "border-sky-500 bg-sky-500/5"}`}>
+              <p className="text-[11px] uppercase text-muted-foreground">Depois</p>
+              <p className="text-lg font-bold">{fmtQtdAulas(duracao)}</p>
+              <p className="text-xs text-muted-foreground">{hhmm(lesson.startMin)} – {hhmm(lesson.startMin + duracao)}</p>
+            </div>
+          </div>
+          <p className="text-xs text-muted-foreground">
+            {diff > 0
+              ? `Se a aula desconta do pacote, ${diff > 1 ? "saem" : "sai"} mais ${fmtQtdAulas(diff * 60)} do pacote do aluno.`
+              : `Se a aula desconta do pacote, ${fmtQtdAulas(-diff * 60)} ${-diff > 1 ? "voltam" : "volta"} para o pacote do aluno.`}
+          </p>
+          {longa && (
+            <label className="flex items-start gap-2 rounded-md bg-amber-50 px-2.5 py-2 text-xs font-medium text-amber-900 cursor-pointer dark:bg-amber-950/40 dark:text-amber-200">
+              <input type="checkbox" checked={conferiu} onChange={(e) => setConferiu(e.target.checked)} className="mt-0.5" />
+              <span>Conferi: o aluno vai ter mesmo <strong>{fmtDuracao(duracao)} seguidas</strong> ({fmtQtdAulas(duracao)}).</span>
+            </label>
+          )}
+        </div>
+        <DialogFooter>
+          {/* Cancelar recebe o foco: um Enter sem querer não salva nada */}
+          <Button variant="outline" onClick={onClose} disabled={pending} autoFocus>Cancelar</Button>
+          <Button onClick={salvar} disabled={pending || (longa && !conferiu)}>
+            {pending && <Loader2 className="w-4 h-4 animate-spin" />}
+            Sim, {fmtQtdAulas(duracao)}
+          </Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
+  )
+}
 
 function MoverAulaDialog({
   lesson, teacherDe, teacherPara, startMin, date, onClose, onMovida,
@@ -1622,6 +1817,52 @@ export function AgendaGrid({
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [arrastandoId])
+
+  // ── Esticar/encolher aula pela borda de baixo (visão Dia) ──────────────────
+  // De 30 em 30 min, entre 30 min e 3h, e nunca por cima da próxima aula do
+  // mesmo professor nem depois do fim da grade. Ao soltar, pede confirmação.
+  const [esticando, setEsticando] = useState<{ lesson: LessonSlot; y0: number; max: number; motivo: MotivoLimite; duracao: number } | null>(null)
+  const [esticada,  setEsticada]  = useState<{ lesson: LessonSlot; duracao: number } | null>(null)
+  const esticandoRef = useRef(esticando)
+  esticandoRef.current = esticando
+  const esticandoId = esticando?.lesson.id
+  useEffect(() => {
+    if (!esticandoId) return
+    const mover = (e: PointerEvent) => {
+      const s = esticandoRef.current
+      if (!s) return
+      e.preventDefault()
+      const bruto = s.lesson.duration + ((e.clientY - s.y0) / HOUR_H) * 60
+      const d = Math.min(Math.max(Math.round(bruto / 30) * 30, DURACAO_MIN_ARRASTE), s.max)
+      if (d !== s.duracao) setEsticando({ ...s, duracao: d })
+    }
+    const soltar = () => {
+      const s = esticandoRef.current
+      setEsticando(null)
+      // O clique que vem junto com o soltar não pode abrir o card
+      const engolir = (ev: MouseEvent) => { ev.stopPropagation(); ev.preventDefault() }
+      window.addEventListener("click", engolir, { capture: true, once: true })
+      setTimeout(() => window.removeEventListener("click", engolir, { capture: true }), 50)
+      if (s && s.duracao !== s.lesson.duration) setEsticada({ lesson: s.lesson, duracao: s.duracao })
+    }
+    const cancelar = (e: KeyboardEvent) => { if (e.key === "Escape") setEsticando(null) }
+    const bloquear = (e: Event) => e.preventDefault()
+    window.addEventListener("pointermove", mover)
+    window.addEventListener("pointerup", soltar)
+    const largou = () => setEsticando(null)
+    window.addEventListener("pointercancel", largou)
+    window.addEventListener("keydown", cancelar)
+    window.addEventListener("selectstart", bloquear, true)
+    document.body.style.cursor = "ns-resize"
+    return () => {
+      window.removeEventListener("pointermove", mover)
+      window.removeEventListener("pointerup", soltar)
+      window.removeEventListener("pointercancel", largou)
+      window.removeEventListener("keydown", cancelar)
+      window.removeEventListener("selectstart", bloquear, true)
+      document.body.style.cursor = ""
+    }
+  }, [esticandoId])
   const [selectedPending, setSelectedPending] = useState<PendingRequestSlot | null>(null)
   const [quickSchedule,  setQuickSchedule]  = useState<{
     teacherId:   string
@@ -2511,8 +2752,26 @@ export function AgendaGrid({
                               }
                             : undefined}
                           sendoArrastada={!!arrastando?.ativo && arrastando.id === lesson.id}
+                          onEsticar={lesson.lessonType === "INDIVIDUAL" || lesson.lessonType === "GROUP"
+                            ? (l, e) => {
+                                setHoveredCell(null)
+                                // Até a próxima aula do professor (anotação não conta), o fim da grade e 3h
+                                const proxima = byTeacher(t.id)
+                                  .filter((o) => o.id !== l.id && o.startMin >= l.startMin + 1 && !(o.lessonType === "COMPROMISSO" && !o.blocksAgenda))
+                                  .reduce((m, o) => Math.min(m, o.startMin), END * 60)
+                                const ateProxima = proxima - l.startMin
+                                const motivo: MotivoLimite =
+                                  ateProxima >= DURACAO_MAX_ARRASTE ? "3h" : proxima === END * 60 ? "fim" : "proxima"
+                                const max = Math.max(l.duration, Math.floor(Math.min(DURACAO_MAX_ARRASTE, ateProxima) / 30) * 30)
+                                setEsticando({ lesson: l, y0: e.clientY, max, motivo, duracao: l.duration })
+                              }
+                            : undefined}
+                          duracaoVisual={esticando?.lesson.id === lesson.id ? esticando.duracao : undefined}
                         />
                       ))}
+                      {esticando && esticando.lesson.teacherId === t.id && (
+                        <IndicadorEsticar lesson={esticando.lesson} duracao={esticando.duracao} max={esticando.max} motivo={esticando.motivo} />
+                      )}
                     </div>
                   )
                 })}
@@ -2673,6 +2932,14 @@ export function AgendaGrid({
           date={curDate}
           onClose={() => setMovendo(null)}
           onMovida={() => { congelarOrdem.current = true; setMovendo(null); fetchData(curDate, view) }}
+        />
+      )}
+      {esticada && (
+        <EsticarAulaDialog
+          lesson={esticada.lesson}
+          duracao={esticada.duracao}
+          onClose={() => setEsticada(null)}
+          onSalva={() => { congelarOrdem.current = true; setEsticada(null); fetchData(curDate, view) }}
         />
       )}
 

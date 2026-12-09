@@ -1,3 +1,4 @@
+import { pacoteUtilizavel } from "@/lib/packages"
 import { prisma }        from "@/lib/prisma"
 import type { Prisma }   from "@prisma/client"
 import { auth }          from "@/lib/auth"
@@ -103,8 +104,15 @@ export default async function StudentDetailPage({ params, searchParams }: Props)
 
   // Histórico paginado (respeita a aba selecionada)
   const historyPage   = Math.max(1, Number(pageParam) || 1)
-  const historyStatus: "COMPLETED" | "MISSED" | undefined =
-    tab === "realizadas" ? "COMPLETED" : tab === "faltas" ? "MISSED" : undefined
+  // Filtro do histórico (padrão: todas). "Agendadas" = ainda vão acontecer
+  // (agendada ou confirmada) — p/ responder rápido quando o pai/mãe pergunta.
+  const FILTROS_AULA: Record<string, Prisma.LessonWhereInput["status"]> = {
+    agendadas:  { in: ["SCHEDULED", "CONFIRMED"] },
+    realizadas: "COMPLETED",
+    faltas:     "MISSED",
+    canceladas: "CANCELLED",
+  }
+  const historyStatus = tab ? FILTROS_AULA[tab] : undefined
   const historyWhere: Prisma.LessonWhereInput = {
     participants: { some: { studentId: id } },
     ...(historyStatus ? { status: historyStatus } : {}),
@@ -235,8 +243,14 @@ export default async function StudentDetailPage({ params, searchParams }: Props)
   // ─── Computed values ─────────────────────────────────────────────────────
 
   const turmasAtivas = student.enrollments
-  const activePkg   = student.packages.find(p => p.status === "ACTIVE") ?? null
-  const pkgIndex    = student.packages.findIndex(p => p.status === "ACTIVE")
+  // Mesma regra do agendamento (package-ledger.ts): vale o pacote utilizável
+  // (ativo, com saldo, no prazo) MAIS ANTIGO — é dele que a próxima aula sai.
+  // O saldo do aluno é a soma de todos os utilizáveis. Antes o perfil pegava o
+  // primeiro "ativo" mesmo zerado/vencido e dizia "sem saldo" com outro pacote cheio.
+  const usaveis     = student.packages.filter(p => pacoteUtilizavel(p))
+  const activePkg   = usaveis[0] ?? null
+  const pkgIndex    = activePkg ? student.packages.indexOf(activePkg) : -1
+  const saldoTotal  = Math.round(usaveis.reduce((s, p) => s + Number(p.remainingLessons), 0) * 10) / 10
   const packageCode = pkgIndex >= 0 ? `PKT-${String(pkgIndex + 1).padStart(3, "0")}` : null
 
   const totalDone   = aulasDeMinutos(totalDoneAgg._sum.duration)
@@ -262,7 +276,7 @@ export default async function StudentDetailPage({ params, searchParams }: Props)
   // Pacotes ativos (para o selo/seletor de pacote no "Registrar aula")
   const activePackages = student.packages
     .map((p, idx) => ({ p, idx }))
-    .filter(({ p }) => p.status === "ACTIVE" && Number(p.remainingLessons) > 0)
+    .filter(({ p }) => pacoteUtilizavel(p))
     .map(({ p, idx }) => ({
       id:        p.id,
       label:     `PKT-${String(idx + 1).padStart(3, "0")}`,
@@ -415,9 +429,9 @@ export default async function StudentDetailPage({ params, searchParams }: Props)
                   {activePkg ? "Ativa" : "Sem pacote"}
                 </span>
               )}
-              {activePkg && Number(activePkg.remainingLessons) <= 4 && (
+              {activePkg && saldoTotal <= 4 && (
                 <span className="text-xs font-medium px-2 py-0.5 rounded-full bg-yellow-100 text-yellow-700">
-                  {Number(activePkg.remainingLessons) <= 1 ? "Atenção" : "Renovar em breve"}
+                  {saldoTotal <= 1 ? "Atenção" : "Renovar em breve"}
                 </span>
               )}
             </div>
@@ -475,7 +489,7 @@ export default async function StudentDetailPage({ params, searchParams }: Props)
               studentId={id}
               studentName={student.name}
               teachers={teachersForDialog}
-              hasBalance={!!activePkg && Number(activePkg.remainingLessons) > 0}
+              hasBalance={saldoTotal > 0}
               otherStudents={allStudentsRaw}
             />
             {whatsappPhone && (
@@ -519,12 +533,17 @@ export default async function StudentDetailPage({ params, searchParams }: Props)
           {activePkg ? (
             <>
               <p className="text-lg font-bold">
-                <span className={Number(activePkg.remainingLessons) <= 2 ? "text-red-600" : "text-primary"}>
-                  {fmtLessons(Number(activePkg.remainingLessons))}
+                <span className={saldoTotal <= 2 ? "text-red-600" : "text-primary"}>
+                  {fmtLessons(saldoTotal)}
                 </span>
-                <span className="text-muted-foreground font-normal text-sm"> / {fmtLessons(Number(activePkg.totalLessons))}</span>
+                {usaveis.length === 1 && (
+                  <span className="text-muted-foreground font-normal text-sm"> / {fmtLessons(Number(activePkg.totalLessons))}</span>
+                )}
               </p>
-              <p className="text-[11px] text-muted-foreground">{fmtLessons(Number(activePkg.remainingLessons))} aulas restantes</p>
+              <p className="text-[11px] text-muted-foreground">
+                {fmtLessons(saldoTotal)} aulas restantes
+                {usaveis.length > 1 && ` · em ${usaveis.length} pacotes (usa primeiro o mais antigo)`}
+              </p>
             </>
           ) : (
             <p className="text-sm text-muted-foreground">Sem pacote</p>
@@ -810,8 +829,8 @@ export default async function StudentDetailPage({ params, searchParams }: Props)
               </div>
 
               {/* Filter tabs */}
-              <div className="flex items-center gap-1 border-b border-border pb-3">
-                {(["todas", "realizadas", "faltas"] as const).map(t => (
+              <div className="flex flex-wrap items-center gap-1 border-b border-border pb-3">
+                {(["todas", "agendadas", "realizadas", "faltas", "canceladas"] as const).map(t => (
                   <Link
                     key={t}
                     href={`?tab=${t === "todas" ? "" : t}`}

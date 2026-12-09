@@ -34,8 +34,11 @@ import { addWeeks, addMonths, parseISO, isAfter } from "date-fns"
 import { format }              from "date-fns"
 import { ptBR }                from "date-fns/locale"
 import { parseBrazilDateTime, formatBR } from "@/lib/datetime"
-import { aulasDe, fmtAulas }   from "@/lib/lessons"
+import { aulasDe }             from "@/lib/lessons"
 import { operacoesDeDevolucao } from "@/lib/package-refund"
+import {
+  consomePacote, saldosDosAlunos, operacoesDeDebito, operacoesDeDebitoComSaldo, operacoesDeDebitoNoPacote,
+} from "@/lib/package-ledger"
 import type { Availability }   from "@/lib/availability"
 
 // ─── Helpers ──────────────────────────────────────────────────────────────────
@@ -71,7 +74,6 @@ async function aprovarSolicitacao(
         include: {
           user:     true,
           guardian: { include: { user: true } },
-          packages: { where: { status: "ACTIVE", remainingLessons: { gt: 0 } } },
         },
       },
       teacher: { include: { user: true } },
@@ -80,13 +82,8 @@ async function aprovarSolicitacao(
   })
   if (!request) throw new Error("Solicitação não encontrada")
 
-  const pkg = request.student.packages[0]
-  if (!pkg) throw new Error("Aluno sem saldo de aulas")
-
-  const pkgRemaining = Number(pkg.remainingLessons)
-  if (pkgRemaining < 1) {
-    throw new Error(`Saldo insuficiente para uma aula completa. O aluno tem ${pkgRemaining.toFixed(1).replace(".", ",")} aulas restantes.`)
-  }
+  // Sai do pacote utilizável mais antigo (ver package-ledger.ts); lança se não cobre
+  const debito = await operacoesDeDebito(request.studentId, lessonCost(DEFAULT_DURATION))
 
   // Modalidade final: override do colaborador > modality do request > PRESENCIAL
   const finalModality = modalityOverride ?? request.modality ?? "PRESENCIAL"
@@ -131,10 +128,7 @@ async function aprovarSolicitacao(
         participants: { create: { studentId: request.studentId } },
       },
     }),
-    prisma.lessonPackage.update({
-      where: { id: pkg.id },
-      data:  { remainingLessons: { decrement: 1 }, status: pkgRemaining <= 1 ? "EXHAUSTED" : "ACTIVE" },
-    }),
+    ...debito,
     prisma.lessonRequest.update({
       where: { id: requestId },
       data:  { status: "APPROVED", approvedBy: session.user.id },
@@ -159,7 +153,7 @@ async function aprovarSolicitacao(
         modality:      finalModality === "PRESENCIAL" ? "Presencial" : "Online",
       })
 
-      const remaining = pkgRemaining - 1
+      const remaining = (await saldosDosAlunos([request.studentId])).get(request.studentId)?.total ?? 0
       if (remaining <= 2 && remaining > 0) {
         await notifyLowBalance({
           studentUserId: recipientId,
@@ -261,9 +255,17 @@ export async function updateLessonStatusAction(
 
   const isGroup = lesson.participants.length > 1
 
-  // Aula em grupo cancelada: cancela esta aula (já contém todos os alunos)
+  // Aula em grupo cancelada: cancela esta aula (já contém todos os alunos) e,
+  // se for aula de pacote (dupla), devolve a aula ao pacote de CADA aluno.
+  // Antes não devolvia a ninguém.
   if (status === "CANCELLED" && isGroup) {
-    await prisma.lesson.update({ where: { id: lessonId }, data: { status: "CANCELLED", topicsCovered, teacherNotes } })
+    const devolucoes = consomePacote(lesson)
+      ? (await Promise.all(lesson.participants.map((p) => operacoesDeDevolucao(p.studentId, lessonCost(lesson.duration))))).flat()
+      : []
+    await prisma.$transaction([
+      prisma.lesson.update({ where: { id: lessonId }, data: { status: "CANCELLED", topicsCovered, teacherNotes } }),
+      ...devolucoes,
+    ])
     for (const p of lesson.participants) {
       const rid   = p.student.userId ?? p.student.guardian?.userId
       const email = p.student.user?.email ?? p.student.guardian?.user?.email ?? undefined
@@ -288,7 +290,10 @@ export async function updateLessonStatusAction(
   if (status === "CANCELLED" && !isGroup) {
     const studentId = lesson.participants[0]?.studentId
     // Devolve sem estourar o total de nenhum pacote (ver package-refund.ts)
-    const devolucao = studentId ? await operacoesDeDevolucao(studentId, lessonCost(lesson.duration)) : []
+    // Aula de turma / avulsa não saiu do pacote: não devolve (criaria aula do nada)
+    const devolucao = studentId && consomePacote(lesson)
+      ? await operacoesDeDevolucao(studentId, lessonCost(lesson.duration))
+      : []
     await prisma.$transaction([
       prisma.lesson.update({ where: { id: lessonId }, data: { status, topicsCovered, teacherNotes } }),
       ...devolucao,
@@ -375,28 +380,16 @@ async function criarAulaDireta(data: CreateLessonDirectInput) {
 
   const student = await prisma.student.findUnique({
     where:   { id: data.studentId },
-    include: {
-      user:     true,
-      // Se um pacote foi escolhido, usa exatamente ele; senão, o ativo mais recente com saldo
-      packages: data.packageId
-        ? { where: { id: data.packageId } }
-        : {
-            where:   { status: "ACTIVE", remainingLessons: { gt: 0 } },
-            orderBy: { purchaseDate: "desc" },
-            take:    1,
-          },
-    },
+    include: { user: true },
   })
   if (!student) throw new Error("Aluno não encontrado")
 
-  const pkg = student.packages[0]
-  if (!pkg) throw new Error(data.packageId ? "Pacote não encontrado" : "Aluno sem saldo de aulas disponível")
-
-  const cost         = lessonCost(duration)
-  const pkgRemaining = Number(pkg.remainingLessons)
-  if (pkgRemaining < cost) {
-    throw new Error(`Saldo insuficiente. O aluno tem ${pkgRemaining.toFixed(1).replace(".", ",")} aulas restantes e esta aula custa ${cost.toFixed(1).replace(".", ",")} aula.`)
-  }
+  // Pacote escolhido: sai só dele. Senão, do pacote utilizável mais antigo
+  // (e do seguinte, se um só não cobrir) — ver package-ledger.ts.
+  const cost   = lessonCost(duration)
+  const debito = data.packageId
+    ? await operacoesDeDebitoNoPacote(data.packageId, cost)
+    : await operacoesDeDebito(data.studentId, cost)
 
   const [teacher, subject] = await Promise.all([
     prisma.teacher.findUnique({ where: { id: data.teacherId }, include: { user: true } }),
@@ -439,13 +432,7 @@ async function criarAulaDireta(data: CreateLessonDirectInput) {
         participants: { create: { studentId: data.studentId } },
       },
     }),
-    prisma.lessonPackage.update({
-      where: { id: pkg.id },
-      data:  {
-        remainingLessons: { decrement: cost },
-        status: pkgRemaining <= cost ? "EXHAUSTED" : "ACTIVE",
-      },
-    }),
+    ...debito,
   ])
 
   if (!isHistorical) {
@@ -476,7 +463,7 @@ async function criarAulaDireta(data: CreateLessonDirectInput) {
       })
     }
 
-    const remaining = pkgRemaining - cost
+    const remaining = (await saldosDosAlunos([data.studentId])).get(data.studentId)?.total ?? 0
     if (remaining <= 2 && remaining > 0) {
       await notifyLowBalance({
         studentUserId: student.userId ?? "",
@@ -621,32 +608,32 @@ async function loadRecurringContext(data: {
   if (ids.length > 4)   throw new Error("Uma série em grupo aceita no máximo 4 alunos")
 
   // `packageId` só faz sentido quando há um único aluno — em grupo cada um
-  // debita do seu próprio pacote ativo.
-  const packageFilter = data.packageId && ids.length === 1
-    ? { where: { id: data.packageId } }
-    : {
-        where:   { status: "ACTIVE" as const, remainingLessons: { gt: 0 } },
-        orderBy: { purchaseDate: "desc" as const },
-        take:    1,
-      }
+  // debita do seu próprio saldo (pacote mais antigo primeiro, ver package-ledger.ts).
+  const pacoteEscolhido = data.packageId && ids.length === 1 ? data.packageId : null
 
   const students = await prisma.student.findMany({
     where:   { id: { in: ids } },
-    include: { user: true, packages: packageFilter },
+    include: { user: true },
   })
   if (students.length !== ids.length) throw new Error("Um ou mais alunos não encontrados")
 
+  const saldos = await saldosDosAlunos(ids)
   const emGrupo = ids.length > 1
+  const escolhido = pacoteEscolhido
+    ? await prisma.lessonPackage.findUnique({ where: { id: pacoteEscolhido } })
+    : null
+  if (pacoteEscolhido && !escolhido) throw new Error("Pacote não encontrado")
+
   const alunos  = students.map((student) => {
-    const pkg = student.packages[0]
-    if (!pkg) {
+    const balance = escolhido ? Number(escolhido.remainingLessons) : saldos.get(student.id)?.total ?? 0
+    if (balance <= 0) {
       throw new Error(
-        data.packageId && !emGrupo ? "Pacote não encontrado"
-      : emGrupo                    ? `${student.name} está sem saldo de aulas disponível`
-      :                              "Aluno sem saldo de aulas disponível"
+        escolhido  ? "Esse pacote não tem saldo"
+      : emGrupo    ? `${student.name} está sem saldo de aulas disponível`
+      :              "Aluno sem saldo de aulas disponível"
       )
     }
-    return { student, pkg, balance: Number(pkg.remainingLessons) }
+    return { student, packageId: escolhido?.id ?? null, balance }
   })
 
   const teacher = await prisma.teacher.findUnique({
@@ -796,6 +783,14 @@ async function criarSerie(
   // id possa ser referenciado por todas as aulas. A criação das aulas + baixa no
   // pacote roda numa única transação em lote (array-form) — evita o timeout da
   // transação interativa que ocorria com muitas aulas sobre o pooler do Supabase.
+  // Cada aluno paga a série do seu saldo (pacote mais antigo primeiro). Calculado
+  // antes de criar o grupo: se faltar saldo, nada é gravado.
+  const debitos = (await Promise.all(alunos.map((a) =>
+    a.packageId
+      ? operacoesDeDebitoNoPacote(a.packageId, totalCost)
+      : operacoesDeDebito(a.student.id, totalCost, emGrupo ? a.student.name : undefined),
+  ))).flat()
+
   let recurrenceGroupId: string | null = null
   if (toCreate.length > 1) {
     const group = await prisma.recurrenceGroup.create({
@@ -825,16 +820,7 @@ async function criarSerie(
         },
       }),
     ),
-    // Cada aluno paga a série do seu próprio pacote
-    ...alunos.map((a) =>
-      prisma.lessonPackage.update({
-        where: { id: a.pkg.id },
-        data:  {
-          remainingLessons: { decrement: totalCost },
-          status: a.balance - totalCost <= 0 ? "EXHAUSTED" : "ACTIVE",
-        },
-      }),
-    ),
+    ...debitos,
   ])
 
   // Notifica cada aluno de cada aula futura agendada (uma por ocorrência).
@@ -1057,27 +1043,15 @@ async function criarAulaEmDupla(data: CreateDuoLessonInput) {
   // Buscar alunos com o pacote ativo mais recente que tenha saldo
   const students = await prisma.student.findMany({
     where:   { id: { in: uniqueIds } },
-    include: {
-      user:     true,
-      packages: {
-        where:   { status: "ACTIVE", remainingLessons: { gt: 0 } },
-        orderBy: { purchaseDate: "desc" },
-        take:    1,
-      },
-    },
+    include: { user: true },
   })
   if (students.length !== uniqueIds.length) throw new Error("Um ou mais alunos não encontrados")
 
-  // Valida saldo de cada aluno antes de criar qualquer coisa
-  const withPkg = students.map((s) => {
-    const pkg = s.packages[0]
-    if (!pkg) throw new Error(`${s.name} está sem saldo de aulas disponível`)
-    const remaining = Number(pkg.remainingLessons)
-    if (remaining < cost) {
-      throw new Error(`${s.name} tem apenas ${remaining.toFixed(1).replace(".", ",")} aula(s) restante(s) e esta aula custa ${cost.toFixed(1).replace(".", ",")}.`)
-    }
-    return { student: s, pkg, remaining }
-  })
+  // Valida e calcula o débito de cada aluno antes de criar qualquer coisa
+  // (pacote mais antigo primeiro — ver package-ledger.ts)
+  const saldos  = await saldosDosAlunos(uniqueIds)
+  const debitos = students.flatMap((s) => operacoesDeDebitoComSaldo(saldos.get(s.id)!, cost, s.name))
+  const withPkg = students.map((s) => ({ student: s }))
 
   const scheduledAtFmt = format(scheduledAt, "dd/MM/yyyy 'às' HH:mm", { locale: ptBR })
 
@@ -1096,16 +1070,8 @@ async function criarAulaEmDupla(data: CreateDuoLessonInput) {
         participants:  { create: withPkg.map((w) => ({ studentId: w.student.id })) },
       },
     }),
-    // Debita 1 aula do pacote de cada aluno
-    ...withPkg.map((w) =>
-      prisma.lessonPackage.update({
-        where: { id: w.pkg.id },
-        data:  {
-          remainingLessons: { decrement: cost },
-          status: w.remaining <= cost ? "EXHAUSTED" : "ACTIVE",
-        },
-      })
-    ),
+    // Debita a aula do saldo de cada aluno
+    ...debitos,
   ])
 
   if (!isHistorical) {
@@ -1357,6 +1323,58 @@ export async function moverAulaAction(input: {
 }
 
 /**
+ * Esticar/encolher o card na agenda: muda SÓ a duração, em passos de 30 min,
+ * de 30 min a 3h (mais que isso, pela edição da aula). Passa pela mesma
+ * `editarAula`, então valem as checagens de professor livre e sala, e o pacote
+ * do aluno é acertado pela diferença.
+ */
+export async function mudarDuracaoAction(input: {
+  lessonId: string
+  duration: number
+}): Promise<ActionResult<UpdateLessonResult>> {
+  return comResultado(async () => {
+    const d = Math.round(input.duration)
+    if (d % 30 !== 0 || d < 30 || d > 180) {
+      throw new Error("Pela agenda a duração vai de 30 min a 3 horas, de meia em meia hora")
+    }
+    const aula = await prisma.lesson.findUnique({
+      where:  { id: input.lessonId },
+      select: {
+        status: true, lessonType: true, modality: true, duration: true, scheduledAt: true,
+        teacherId: true, subjectId: true, topicsCovered: true, teacherNotes: true,
+        participants: { select: { studentId: true } },
+      },
+    })
+    if (!aula) throw new Error("Aula não encontrada")
+    if (aula.status !== "SCHEDULED" && aula.status !== "CONFIRMED") {
+      throw new Error("Só dá para mudar a duração de aulas agendadas ou confirmadas")
+    }
+    if (aula.lessonType !== "INDIVIDUAL" && aula.lessonType !== "GROUP") {
+      throw new Error("Aulões e compromissos não mudam de duração pela agenda — edite pela tela deles")
+    }
+    if (!aula.subjectId) throw new Error("A aula está sem matéria — edite a aula para escolher uma")
+    if (d === aula.duration) return { updated: 0 }
+
+    const r = await editarAula({
+      lessonId:      input.lessonId,
+      studentId:     aula.participants[0]?.studentId ?? "",
+      date:          formatBR(aula.scheduledAt, "yyyy-MM-dd"),
+      time:          formatBR(aula.scheduledAt, "HH:mm"),
+      teacherId:     aula.teacherId,
+      subjectId:     aula.subjectId,
+      modality:      aula.modality,
+      duration:      d,
+      topicsCovered: aula.topicsCovered ?? undefined,
+      teacherNotes:  aula.teacherNotes  ?? undefined,
+      status:        aula.status,
+      scope:         "ONE",
+    })
+    for (const p of aula.participants.slice(1)) revalidarAula(p.studentId)
+    return r
+  })
+}
+
+/**
  * Acerta o saldo do pacote quando a duração da aula muda.
  *
  * Criar uma aula de 2h debita 2 aulas do pacote; editar de 1h para 2h não
@@ -1377,6 +1395,28 @@ interface AulaParaAcerto {
   courseId:      string | null
   priceOverride: unknown
   participants:  { studentId: string }[]
+  /** Aula cancelada já devolveu o pacote: mudar a duração dela não mexe em nada. */
+  status?:       string
+}
+
+/**
+ * Débito/devolução por aluno, somados. `delta` > 0 = o aluno passa a dever
+ * mais aulas (sai do pacote mais antigo primeiro); < 0 = aulas voltam ao pacote.
+ */
+async function operacoesDeAcerto(porAluno: Map<string, number>) {
+  const r = (n: number) => Math.round(n * 10) / 10
+  const devedores = [...porAluno].filter(([, d]) => r(d) > 0)
+  const credores  = [...porAluno].filter(([, d]) => r(d) < 0)
+  const nomes = devedores.length
+    ? new Map((await prisma.student.findMany({
+        where: { id: { in: devedores.map(([id]) => id) } }, select: { id: true, name: true },
+      })).map((s) => [s.id, s.name]))
+    : new Map<string, string>()
+  const saldos = devedores.length ? await saldosDosAlunos(devedores.map(([id]) => id)) : new Map()
+  const ops = []
+  for (const [id, d] of devedores) ops.push(...operacoesDeDebitoComSaldo(saldos.get(id)!, r(d), nomes.get(id)))
+  for (const [id, d] of credores)  ops.push(...await operacoesDeDevolucao(id, r(-d)))
+  return ops
 }
 
 async function ajustesDePacotePorDuracao(aulas: AulaParaAcerto[], novaDuracao: number) {
@@ -1386,41 +1426,35 @@ async function ajustesDePacotePorDuracao(aulas: AulaParaAcerto[], novaDuracao: n
   for (const aula of aulas) {
     const delta = aulasDe(novaDuracao) - aulasDe(aula.duration)
     if (delta === 0) continue
-    if (aula.courseId || aula.priceOverride != null) continue
-    if (aula.lessonType !== "INDIVIDUAL" && aula.lessonType !== "GROUP") continue
+    if (aula.status === "CANCELLED") continue
+    if (!consomePacote(aula)) continue
     for (const { studentId } of aula.participants) {
       porAluno.set(studentId, (porAluno.get(studentId) ?? 0) + delta)
     }
   }
   if (porAluno.size === 0) return []
+  return operacoesDeAcerto(porAluno)
+}
 
-  const pacotes = await prisma.lessonPackage.findMany({
-    where:   { studentId: { in: [...porAluno.keys()] }, status: { in: ["ACTIVE", "EXHAUSTED"] } },
-    orderBy: { purchaseDate: "desc" },
-    include: { student: { select: { name: true } } },
-  })
+/**
+ * Mudança de status pela edição da aula: cancelar devolve a aula ao pacote de
+ * cada aluno; tirar do cancelado (reativar) desconta de novo. Falta (MISSED)
+ * NÃO devolve — o aluno faltou, a aula conta. Também acerta a duração, se mudou.
+ */
+async function ajustesDePacotePorEdicao(
+  atual: AulaParaAcerto & { status: string },
+  novoStatus: string,
+  novaDuracao: number,
+) {
+  const consumia  = atual.status !== "CANCELLED"
+  const vaiConsumir = novoStatus !== "CANCELLED"
+  if (consumia && vaiConsumir) return ajustesDePacotePorDuracao([atual], novaDuracao)
+  if (!consomePacote(atual) || consumia === vaiConsumir) return []
 
-  const maisRecente = new Map<string, (typeof pacotes)[number]>()
-  for (const p of pacotes) if (!maisRecente.has(p.studentId)) maisRecente.set(p.studentId, p)
-
-  return [...maisRecente.values()].map((pkg) => {
-    const delta = porAluno.get(pkg.studentId) ?? 0
-    const saldo = Number(pkg.remainingLessons)
-    if (delta > saldo) {
-      throw new Error(
-        `Saldo insuficiente: ${pkg.student.name} tem ${fmtAulas(saldo)} aula(s) no pacote, `
-        + `e esta alteração exigiria mais ${fmtAulas(delta)}.`
-      )
-    }
-    const novoSaldo = Math.round((saldo - delta) * 10) / 10
-    return prisma.lessonPackage.update({
-      where: { id: pkg.id },
-      data:  {
-        remainingLessons: novoSaldo,
-        status:           novoSaldo <= 0 ? "EXHAUSTED" : "ACTIVE",
-      },
-    })
-  })
+  const porAluno = new Map<string, number>()
+  const custo = consumia ? -aulasDe(atual.duration) : aulasDe(novaDuracao)
+  for (const { studentId } of atual.participants) porAluno.set(studentId, custo)
+  return operacoesDeAcerto(porAluno)
 }
 
 async function editarAula(data: UpdateLessonDirectInput): Promise<UpdateLessonResult> {
@@ -1473,7 +1507,8 @@ async function editarAula(data: UpdateLessonDirectInput): Promise<UpdateLessonRe
     await assertTeacherFree({ ...slot, teacherId: data.teacherId }, teacher?.user.name)
   }
 
-  const ajustes = await ajustesDePacotePorDuracao([atual], data.duration)
+  // Cancelar pela edição devolve ao pacote; reativar desconta; falta não devolve
+  const ajustes = await ajustesDePacotePorEdicao(atual, data.status, data.duration)
 
   await prisma.$transaction([
     prisma.lesson.update({

@@ -8,6 +8,13 @@ import { format }         from "date-fns"
 import { ptBR }           from "date-fns/locale"
 import { aulasDe }    from "@/lib/lessons"
 import { operacoesDeDevolucao } from "@/lib/package-refund"
+import { consomePacote } from "@/lib/package-ledger"
+
+/** Devolve a aula ao pacote de cada aluno da aula (dupla: os dois). */
+async function devolucoesDaAula(lesson: { lessonType: string; courseId: string | null; priceOverride: unknown; duration: number; participants: { studentId: string }[] }) {
+  if (!consomePacote(lesson)) return []
+  return (await Promise.all(lesson.participants.map((p) => operacoesDeDevolucao(p.studentId, lessonCost(lesson.duration))))).flat()
+}
 
 /** Uma aula de 2h devolve 2 aulas ao pacote — ver src/lib/lessons.ts. */
 const lessonCost = aulasDe
@@ -38,10 +45,10 @@ export async function cancelLessonDirectAction(
 
   // Aula de turma não saiu de pacote nenhum (o contrato é por período), então
   // cancelá-la também não devolve saldo — devolver criaria aula do nada.
-  // Devolve sem estourar o total de nenhum pacote (ver package-refund.ts)
-  const devolucao = studentId && !lesson.courseId
-    ? await operacoesDeDevolucao(studentId, lessonCost(lesson.duration))
-    : []
+  // Devolve sem estourar o total de nenhum pacote (ver package-refund.ts).
+  // Já cancelada não devolve de novo; dupla devolve aos dois alunos.
+  if (lesson.status === "CANCELLED") throw new Error("Esta aula já está cancelada")
+  const devolucao = await devolucoesDaAula(lesson)
 
   await prisma.$transaction([
     prisma.lesson.update({
@@ -105,9 +112,9 @@ export async function approveLessonCancellationAction(requestId: string): Promis
 
   // Ver cancelLessonDirectAction: aula de turma não devolve saldo de pacote.
   // Devolve sem estourar o total de nenhum pacote (ver package-refund.ts)
-  const devolucao = studentId && !lesson.courseId
-    ? await operacoesDeDevolucao(studentId, lessonCost(lesson.duration))
-    : []
+  // Já cancelada por outro caminho: não devolve de novo
+  if (lesson.status === "CANCELLED") throw new Error("Esta aula já está cancelada")
+  const devolucao = await devolucoesDaAula(lesson)
 
   await prisma.$transaction([
     prisma.lesson.update({

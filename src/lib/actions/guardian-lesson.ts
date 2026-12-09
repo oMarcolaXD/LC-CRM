@@ -13,6 +13,7 @@ import { ptBR }           from "date-fns/locale"
 import { parseBrazilDateTime } from "@/lib/datetime"
 import { aulasDe }    from "@/lib/lessons"
 import { operacoesDeDevolucao } from "@/lib/package-refund"
+import { consomePacote } from "@/lib/package-ledger"
 
 /** Uma aula de 2h devolve 2 aulas ao pacote — ver src/lib/lessons.ts. */
 const lessonCost = aulasDe
@@ -108,7 +109,7 @@ export async function guardianCancelLessonAction(
   }
 
   // Devolve sem estourar o total de nenhum pacote (ver package-refund.ts)
-  const devolucao = await operacoesDeDevolucao(studentId, lessonCost(lesson.duration))
+  const devolucao = consomePacote(lesson) ? await operacoesDeDevolucao(studentId, lessonCost(lesson.duration)) : []
 
   await prisma.$transaction([
     prisma.lesson.update({
