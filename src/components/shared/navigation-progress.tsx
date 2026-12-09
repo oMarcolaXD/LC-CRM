@@ -50,7 +50,7 @@ function ProgressBarInner() {
   return (
     <div className="fixed top-0 left-0 right-0 z-[9999] h-[3px] pointer-events-none">
       <div
-        className="h-full bg-primary transition-all ease-out"
+        className="h-full bg-primary transition-all ease-suave"
         style={{ width: `${progress}%`, transitionDuration: progress === 100 ? "200ms" : "400ms" }}
       />
     </div>

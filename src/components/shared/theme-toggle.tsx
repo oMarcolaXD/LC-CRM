@@ -18,7 +18,7 @@ export function ThemeToggle() {
       onClick={() => setTheme(isDark ? "light" : "dark")}
       className="w-9 h-9 flex items-center justify-center rounded-xl
         text-muted-foreground hover:text-foreground hover:bg-accent
-        transition-all duration-200 ease-out"
+        transition-all duration-200 ease-suave"
       aria-label="Alternar tema"
     >
       {isDark

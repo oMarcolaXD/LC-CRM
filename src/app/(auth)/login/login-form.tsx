@@ -108,7 +108,7 @@ export function LoginForm({ error }: { error?: string }) {
           </div>
         )}
 
-        <SubmitButton className="w-full h-11 font-sub font-semibold text-base rounded-lg gap-2 transition-all duration-300 ease-out hover:-translate-y-0.5 hover:shadow-lg hover:shadow-primary/30 active:translate-y-0 active:shadow-none">
+        <SubmitButton className="w-full h-11 font-sub font-semibold text-base rounded-lg gap-2 transition-all duration-300 ease-suave hover:-translate-y-0.5 hover:shadow-lg hover:shadow-primary/30 active:translate-y-0 active:shadow-none">
           <span>Entrar</span>
           <ArrowRight className="w-4 h-4" />
         </SubmitButton>

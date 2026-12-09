@@ -141,7 +141,7 @@ export function StudentBoardCard({ student, column, detailBasePath }: StudentBoa
         "rounded-xl border bg-card p-4 flex flex-col gap-3 cursor-pointer",
         "hover:-translate-y-1 hover:shadow-lg hover:border-primary/30",
         "active:scale-[0.98] active:shadow-md",
-        "transition-all duration-200 ease-out",
+        "transition-all duration-200 ease-suave",
         "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/50",
         isInactive ? "opacity-65" : "",
       ].join(" ")}

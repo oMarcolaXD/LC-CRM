@@ -4,6 +4,14 @@
 
 @custom-variant dark (&:is(.dark *));
 
+@theme {
+  /* Movimento: uma curva só, que desacelera até parar. Vale para todo
+     transition/animate do sistema (o padrão do Tailwind era 150ms e outra curva). */
+  --ease-suave: cubic-bezier(0.22, 1, 0.36, 1);
+  --default-transition-duration: 200ms;
+  --default-transition-timing-function: cubic-bezier(0.22, 1, 0.36, 1);
+}
+
 @theme inline {
   /* Fontes da marca */
   --font-sans: var(--font-montserrat);
@@ -270,24 +278,24 @@
 
   /* ── Animações de entrada ── */
   .animate-fade-up {
-    animation: fade-up 0.5s cubic-bezier(0.16, 1, 0.3, 1) var(--delay, 0ms) both;
+    animation: fade-up 0.5s cubic-bezier(0.22, 1, 0.36, 1) var(--delay, 0ms) both;
   }
 
   .animate-fade-in {
-    animation: fade-in 0.4s ease-out var(--delay, 0ms) both;
+    animation: fade-in 0.4s cubic-bezier(0.22, 1, 0.36, 1) var(--delay, 0ms) both;
   }
 
   .animate-scale-in {
-    animation: scale-in 0.45s cubic-bezier(0.16, 1, 0.3, 1) var(--delay, 0ms) both;
+    animation: scale-in 0.45s cubic-bezier(0.22, 1, 0.36, 1) var(--delay, 0ms) both;
   }
 
   .animate-slide-right {
-    animation: slide-right 0.4s cubic-bezier(0.16, 1, 0.3, 1) var(--delay, 0ms) both;
+    animation: slide-right 0.4s cubic-bezier(0.22, 1, 0.36, 1) var(--delay, 0ms) both;
   }
 
   /* ── Hover lift em cards ── */
   .card-lift {
-    transition: box-shadow 200ms ease-out, transform 200ms ease-out;
+    transition: box-shadow 200ms cubic-bezier(0.22, 1, 0.36, 1), transform 200ms cubic-bezier(0.22, 1, 0.36, 1);
   }
   .card-lift:hover {
     box-shadow: 0 4px 6px -1px rgb(0 0 0 / 0.10), 0 2px 4px -2px rgb(0 0 0 / 0.08);
@@ -299,6 +307,20 @@
   .theme-transition *,
   .theme-transition *::before,
   .theme-transition *::after {
-    transition: background-color 300ms ease, border-color 300ms ease, color 200ms ease !important;
+    transition: background-color 300ms cubic-bezier(0.22, 1, 0.36, 1), border-color 300ms cubic-bezier(0.22, 1, 0.36, 1), color 200ms cubic-bezier(0.22, 1, 0.36, 1) !important;
   }
+}
+
+/* ─── Reduzir movimento ─────────────────────────────────────────────────────
+   Quem ativa "reduzir movimento" no aparelho vê só um esmaecer, sem deslizar,
+   crescer ou flutuar (há quem sinta enjoo com animação). */
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    --tw-enter-translate-x: 0; --tw-enter-translate-y: 0; --tw-enter-scale: 1; --tw-enter-rotate: 0;
+    --tw-exit-translate-x: 0;  --tw-exit-translate-y: 0;  --tw-exit-scale: 1;  --tw-exit-rotate: 0;
+    scroll-behavior: auto !important;
+  }
+  .animate-fade-up, .animate-scale-in, .animate-slide-right { animation-name: fade-in; }
+  .card-lift:hover { transform: none; }
+  .lc-float, .lc-drift, .lc-arc, .lc-blob, .animate-ping, .animate-bounce { animation: none !important; }
 }

@@ -32,7 +32,7 @@ export function GoogleButton() {
         w-full flex items-center justify-center gap-3
         border border-input rounded-lg h-11 px-4
         text-sm font-medium text-foreground bg-background
-        transition-all duration-300 ease-out
+        transition-all duration-300 ease-suave
         hover:-translate-y-0.5 hover:shadow-md hover:border-[#219EBC]/40 hover:bg-muted/30
         active:translate-y-0 active:shadow-none
         disabled:opacity-60 disabled:cursor-not-allowed disabled:hover:translate-y-0 disabled:hover:shadow-none
