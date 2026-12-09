@@ -13,6 +13,7 @@ const PAGE_TITLES: Record<string, string> = {
   "/admin/usuarios":           "Usuários",
   "/admin/agenda":             "Agenda",
   "/admin/financeiro":         "Financeiro",
+  "/admin/financeiro/caixa-do-dia": "Caixa do dia",
   "/admin/relatorios":         "Relatórios",
   "/admin/alunos":             "Alunos",
   "/admin/virada-do-ano":      "Virada do ano letivo",

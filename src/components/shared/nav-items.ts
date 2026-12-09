@@ -33,6 +33,7 @@ export const NAV_ITEMS: Record<Role, NavItem[]> = {
     { label: "Usuários",    href: "/admin/usuarios",    icon: Users           },
     { type: "section", label: "Gestão" },
     { label: "Financeiro", href: "/admin/financeiro", icon: DollarSign      },
+    { label: "Caixa do dia", href: "/admin/financeiro/caixa-do-dia", icon: Wallet },
     { label: "Relatórios", href: "/admin/relatorios", icon: BarChart3       },
     { label: "Metas",      href: "/admin/metas",      icon: Target          },
     { label: "Config.",    href: "/admin/config",     icon: Settings        },
