@@ -174,3 +174,91 @@ export async function getRoomUsage(start: Date, end: Date): Promise<RoomUsage[]>
     ORDER BY hours DESC
   `
 }
+
+// ─── Pico diário de salas ─────────────────────────────────────────────────────
+
+export interface DailyRoomPeak {
+  /** Data no fuso de Brasília, "YYYY-MM-DD". */
+  date:      string
+  /** Maior número de salas ocupadas ao mesmo tempo no dia. */
+  peak:      number
+  /** Primeira janela em que o pico acontece, "HH:mm". */
+  peakStart: string
+  peakEnd:   string
+  /** Aulas do dia que ocuparam sala. */
+  lessons:   number
+}
+
+const BRAZIL_OFFSET_MS = 3 * 60 * 60 * 1000 // UTC-3 fixo (sem horário de verão)
+
+function brDateKey(d: Date): string {
+  return new Date(d.getTime() - BRAZIL_OFFSET_MS).toISOString().slice(0, 10)
+}
+
+function brTime(d: Date): string {
+  return new Date(d.getTime() - BRAZIL_OFFSET_MS).toISOString().slice(11, 16)
+}
+
+/**
+ * Quantas salas foram usadas ao mesmo tempo, dia a dia.
+ *
+ * Usa a mesma regra da agenda (scheduling.ts → occupiesRoom): ocupa sala a aula
+ * presencial ou a online com o professor na sede, desde que bloqueie a agenda.
+ * Entram agendadas e confirmadas (planejamento), realizadas e faltas (a sala
+ * ficou reservada); canceladas não. Aulas não ficam ligadas a uma sala
+ * específica, então o número é calculado pela sobreposição de horários.
+ */
+export async function getDailyRoomPeaks(start: Date, end: Date): Promise<DailyRoomPeak[]> {
+  const lessons = await prisma.lesson.findMany({
+    where: {
+      OR: [
+        { modality: "PRESENCIAL" },
+        { modality: "ONLINE", teacherOnsite: true },
+      ],
+      blocksAgenda: true,
+      status:       { in: ["SCHEDULED", "CONFIRMED", "COMPLETED", "MISSED"] },
+      scheduledAt:  { gte: start, lte: end },
+    },
+    select: { scheduledAt: true, duration: true },
+    orderBy: { scheduledAt: "asc" },
+  })
+
+  const byDay = new Map<string, { start: number; end: number }[]>()
+  for (const l of lessons) {
+    const s   = l.scheduledAt.getTime()
+    const key = brDateKey(l.scheduledAt)
+    const arr = byDay.get(key) ?? []
+    arr.push({ start: s, end: s + l.duration * 60_000 })
+    byDay.set(key, arr)
+  }
+
+  const out: DailyRoomPeak[] = []
+  for (const [date, items] of byDay) {
+    // Varredura: +1 no início, −1 no fim. Fim antes de início no mesmo minuto,
+    // senão aulas encostadas (14h–15h e 15h–16h) contariam como simultâneas.
+    const events = items.flatMap((i) => [
+      { t: i.start, d: +1 },
+      { t: i.end,   d: -1 },
+    ]).sort((a, b) => a.t - b.t || a.d - b.d)
+
+    let cur = 0, peak = 0, peakAt = 0, peakEndAt = 0, inPeak = false
+    for (const e of events) {
+      cur += e.d
+      if (cur > peak) {
+        peak = cur; peakAt = e.t; inPeak = true
+      } else if (inPeak && cur < peak) {
+        peakEndAt = e.t; inPeak = false
+      }
+    }
+
+    out.push({
+      date,
+      peak,
+      peakStart: brTime(new Date(peakAt)),
+      peakEnd:   brTime(new Date(peakEndAt)),
+      lessons:   items.length,
+    })
+  }
+
+  return out.sort((a, b) => a.date.localeCompare(b.date))
+}
