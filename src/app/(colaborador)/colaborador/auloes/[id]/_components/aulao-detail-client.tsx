@@ -1,5 +1,6 @@
 "use client"
 
+import { aulaCursinho } from "@/lib/constants/student-tags"
 import { useState, useTransition } from "react"
 import {
   Users, MapPin, Wifi, Tag, CheckCircle2, Clock, XCircle, Loader2,
@@ -316,14 +317,14 @@ export function AulaoDetailClient({
                 <h2 className={`text-lg font-semibold ${isAulao ? "text-violet-900 dark:text-violet-200" : "text-blue-900 dark:text-blue-200"}`}>
                   {aulao.title ?? aulao.subjectName}
                 </h2>
-                <button
+                {!aulaCursinho({ lessonType: "AULAO", title: aulao.title }) && <button
                   type="button"
                   onClick={() => setEditingTitle(true)}
                   className="p-1 rounded text-muted-foreground opacity-0 group-hover:opacity-100 hover:text-foreground hover:bg-muted transition-opacity shrink-0"
                   title="Editar nome"
                 >
                   <Pencil className="w-3.5 h-3.5" />
-                </button>
+                </button>}
               </div>
             )}
             <p className="text-sm text-muted-foreground mt-0.5">

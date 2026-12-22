@@ -1,5 +1,6 @@
 "use client"
 
+import type { ParticipanteSlot } from "@/lib/lesson-slot"
 import { useState, useTransition, useEffect, useRef } from "react"
 import { usePathname } from "next/navigation"
 import Link from "next/link"
@@ -35,7 +36,7 @@ import {
 } from "@/components/ui/dialog"
 import { CreateGroupLessonDialog }  from "@/components/shared/create-group-lesson-dialog"
 import { CreateDuoLessonDialog }     from "@/components/shared/create-duo-lesson-dialog"
-import { aulaEtec }                 from "@/lib/constants/student-tags"
+import { aulaCursinho }             from "@/lib/constants/student-tags"
 import { CreateAulaoDialog }        from "@/components/shared/create-aulao-dialog"
 import type { AulaoCreatedPayload } from "@/components/shared/create-aulao-dialog"
 import { CreateCommitmentDialog }   from "@/components/shared/create-commitment-dialog"
@@ -113,6 +114,8 @@ export interface LessonSlot {
   isGroupLesson: boolean
   groupSize:     number | null
   groupMates:    string[]
+  /** Todos os alunos da aula (o primeiro também está em studentId/studentName). */
+  participantes?: ParticipanteSlot[]
   packageStatus: "pago" | "pendente" | "atrasado"
   lessonType:    "INDIVIDUAL" | "GROUP" | "AULAO" | "COMPROMISSO"
   /** false = anotação: aparece na agenda, mas o horário segue livre. */
@@ -978,11 +981,11 @@ function LessonBlock({
           <div>
             <div className="flex items-center gap-1">
               <p className="text-[11px] font-bold leading-tight">{lesson.time}</p>
-              <span className="text-[9px] font-bold uppercase px-1 py-0.5 rounded bg-white/20">{aulaEtec(lesson) ? "etec" : "aulão"}</span>
+              <span className="text-[9px] font-bold uppercase px-1 py-0.5 rounded bg-white/20">{aulaCursinho(lesson) ? "cursinho" : "aulão"}</span>
             </div>
             <p className="text-[11px] font-semibold leading-tight truncate mt-0.5">{lesson.title ?? lesson.subjectName}</p>
           </div>
-          {height >= 52 && !aulaEtec(lesson) && (
+          {height >= 52 && !aulaCursinho(lesson) && (
             <p className="text-[10px] leading-tight opacity-90">
               <Users className="inline w-2.5 h-2.5 mr-0.5" />{countStr}
             </p>
@@ -2237,11 +2240,11 @@ export function AgendaGrid({
               size="sm"
               variant="outline"
               className="h-7 text-xs gap-1.5 border-violet-400/50 text-violet-700 hover:bg-violet-50"
-              title="Aula do cursinho ETEC: Turma 1, Turma 2 ou online"
+              title="ETEC (Turma 1, Turma 2 ou online) e Provão Paulista online"
               onClick={() => { setPrefill(null); setShowEtecDialog(true) }}
             >
               <Plus className="w-3.5 h-3.5" />
-              Aula ETEC
+              Aula cursinho
             </Button>
             <Button
               size="sm"

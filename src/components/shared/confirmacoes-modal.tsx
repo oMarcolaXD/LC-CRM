@@ -17,6 +17,8 @@ import { mensagemDeErro } from "@/lib/error-message"
 export interface ConfirmacaoItem {
   key:            string
   lessonId:       string
+  /** Aluno avisado; o professor não tem. */
+  studentId?:     string
   tipo:           "responsavel" | "professor" | "pacote"
   recipientName:  string
   recipientRole:  string
@@ -302,6 +304,8 @@ export function ConfirmacoesModal({
   open, onClose, items, dateLabel, notificationStatus,
 }: ConfirmacoesModalProps) {
   const responsaveis = items.filter(i => i.tipo === "responsavel")
+  // Dupla e grupo têm um item por aluno: conta a aula uma vez só
+  const aulasPendentes = new Set(responsaveis.map(i => i.lessonId)).size
   const professores  = items.filter(i => i.tipo === "professor")
   const pacotes      = items.filter(i => i.tipo === "pacote")
 
@@ -339,6 +343,7 @@ export function ConfirmacoesModal({
           selectedItems.map(i => ({
             key:      i.key,
             lessonId: i.lessonId,
+            studentId: i.studentId,
             tipo:     i.tipo,
             mensagem: previews[i.key] ?? i.preview,
           }))
@@ -379,7 +384,7 @@ export function ConfirmacoesModal({
                 {dateLabel} · {selectedItems.length} mensagens prontas
               </DialogTitle>
               <p className="mt-1 text-[12px] text-muted-foreground">
-                {items.filter(i => i.tipo !== "professor").length} aulas pendentes ·{" "}
+                {aulasPendentes} aula{aulasPendentes !== 1 ? "s" : ""} pendente{aulasPendentes !== 1 ? "s" : ""} ·{" "}
                 <span className="font-medium" style={{ color: "var(--text-2)" }}>
                   {responsaveis.length} responsáveis
                 </span>{" "}·{" "}

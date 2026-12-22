@@ -1638,8 +1638,9 @@ export interface CreateAulaoInput {
   pricePerStudent?: number
   studentIds?:      string[]
   teacherOnsite?:   boolean
-  /** `weekdays` (0 = domingo): na semanal, repete em vários dias da semana de uma vez. */
-  recurrence?:      { rule: "WEEKLY" | "BIWEEKLY" | "MONTHLY"; endsAt: string; weekdays?: number[] }
+  /** `weekdays` (0 = domingo): na semanal, repete em vários dias da semana de uma vez.
+   *  `months` (1 = janeiro): só nesses meses, pulando os outros (férias, por exemplo). */
+  recurrence?:      { rule: "WEEKLY" | "BIWEEKLY" | "MONTHLY"; endsAt: string; weekdays?: number[]; months?: number[] }
 }
 
 export async function createAulaoAction(
@@ -1679,13 +1680,15 @@ async function criarAulao(data: CreateAulaoInput) {
   let dates: Date[]
 
   if (data.recurrence) {
-    const { rule, endsAt, weekdays } = data.recurrence
+    const { rule, endsAt, weekdays, months } = data.recurrence
     // Fim do dia: a aula que cai na própria data final entra na série
     const endsAtDate = parseBrazilDateTime(endsAt, "23:59")
     if (rule === "WEEKLY" && weekdays?.length) {
       dates = []
-      for (let d = scheduledAt; !isAfter(d, endsAtDate) && dates.length < 105; d = addDays(d, 1)) {
-        if (weekdays.includes(toBrazilDate(d).getDay())) dates.push(d)
+      if (isAfter(endsAtDate, addMonths(scheduledAt, 24))) throw new Error("A repetição pode ter no máximo 2 anos")
+      for (let d = scheduledAt; !isAfter(d, endsAtDate); d = addDays(d, 1)) {
+        const br = toBrazilDate(d)
+        if (weekdays.includes(br.getDay()) && (!months?.length || months.includes(br.getMonth() + 1))) dates.push(d)
       }
       if (dates.length === 0) throw new Error("Nenhum dos dias da semana escolhidos cai nesse período")
     } else {
@@ -1710,7 +1713,7 @@ async function criarAulao(data: CreateAulaoInput) {
   // O choque com a agenda do professor vale para todas as ocorrências; sala e
   // disponibilidade, só para as futuras (o passado é registro do que ocorreu).
   const needsRoom  = occupiesRoom(data.modality, teacherOnsite)
-  const serieClash: string[] = []
+  const serieClash: { dia: string; motivo: string }[] = []
   const now        = new Date()
   const todas      = dates.map((d) => ({ scheduledAt: d, duration }))
   const futuros    = todas.filter((s) => s.scheduledAt >= now)
@@ -1724,32 +1727,36 @@ async function criarAulao(data: CreateAulaoInput) {
   const availability = (teacher.availability ?? {}) as unknown as Availability
 
   for (const slot of todas) {
-    const quando   = formatBR(slot.scheduledAt, "dd/MM 'às' HH:mm")
+    const dia      = formatBR(slot.scheduledAt, "dd/MM")
     const isFuture = slot.scheduledAt >= now
 
     const clash = findConflictIn(slot, teacherAgenda)
     if (clash) {
-      serieClash.push(`${quando} — ${describeLesson(clash)}`)
+      serieClash.push({ dia, motivo: describeLesson(clash) })
       continue
     }
 
     if (!isFuture) continue
 
     if (needsRoom && countOverlapsIn(slot, roomAgenda) >= roomCount) {
-      serieClash.push(`${quando} — todas as ${roomCount} sala${roomCount !== 1 ? "s" : ""} estão ocupadas`)
+      serieClash.push({ dia, motivo: `todas as ${roomCount} sala${roomCount !== 1 ? "s" : ""} estão ocupadas` })
       continue
     }
 
     const foraDaAgenda = availabilityProblem(slot, availability, teacher.user.name)
-    if (foraDaAgenda) serieClash.push(`${quando} — ${foraDaAgenda}`)
+    if (foraDaAgenda) serieClash.push({ dia, motivo: foraDaAgenda })
   }
 
   if (serieClash.length > 0) {
-    const shown = serieClash.slice(0, 5).join("; ")
-    const rest  = serieClash.length > 5 ? ` (e mais ${serieClash.length - 5})` : ""
+    // Um motivo por vez com os seus dias: numa série longa, o mesmo motivo se
+    // repetia em cada data e a mensagem ficava comprida demais para aparecer.
+    const porMotivo = new Map<string, string[]>()
+    for (const c of serieClash) porMotivo.set(c.motivo, [...(porMotivo.get(c.motivo) ?? []), c.dia])
+    const motivos = [...porMotivo].map(([motivo, dias]) =>
+      `${motivo} (${dias.slice(0, 4).join(", ")}${dias.length > 4 ? ` e mais ${dias.length - 4}` : ""})`)
     throw new Error(
-      `Conflito de horário em ${serieClash.length} ocorrência${serieClash.length !== 1 ? "s" : ""}: ${shown}${rest}. ` +
-      `Nenhum aulão foi criado.`
+      `Nenhuma aula foi criada. Conflito em ${serieClash.length} de ${dates.length}: ${motivos.slice(0, 3).join("; ")}` +
+      `${motivos.length > 3 ? `; e mais ${motivos.length - 3} conflitos` : ""}.`
     )
   }
 

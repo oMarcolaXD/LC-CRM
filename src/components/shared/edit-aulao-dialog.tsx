@@ -1,5 +1,6 @@
 "use client"
 
+import { aulaCursinho } from "@/lib/constants/student-tags"
 import { useEffect, useState, useTransition } from "react"
 import {
   Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter,
@@ -54,6 +55,8 @@ const inputClass =
 
 export function EditAulaoDialog({ open, onClose, aulao, teachers }: Props) {
   const [title,           setTitle]           = useState(aulao.title)
+  // O título das aulas de cursinho é fixo: identifica a turma que recebe a confirmação
+  const tituloFixo = aulaCursinho({ lessonType: "AULAO", title: aulao.title }) !== null
   const [teacherId,       setTeacherId]       = useState(aulao.teacherId)
   const [subjectId,       setSubjectId]       = useState(aulao.subjectId)
   const [date,            setDate]            = useState(aulao.date)
@@ -207,7 +210,10 @@ export function EditAulaoDialog({ open, onClose, aulao, teachers }: Props) {
             <label className="text-xs font-medium">
               Título <span className="text-destructive">*</span>
             </label>
-            <input type="text" value={title} onChange={e => setTitle(e.target.value)} className={inputClass} />
+            <input type="text" value={title} onChange={e => setTitle(e.target.value)} disabled={tituloFixo} className={`${inputClass} disabled:opacity-60`} />
+            {tituloFixo && (
+              <p className="mt-1 text-xs text-muted-foreground">Aula de cursinho: o título é fixo.</p>
+            )}
           </div>
 
           {/* Matéria + professor, filtrando um pelo outro */}

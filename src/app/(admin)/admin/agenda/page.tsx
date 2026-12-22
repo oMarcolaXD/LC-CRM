@@ -1,3 +1,4 @@
+import { participantesDoSlot } from "@/lib/lesson-slot"
 import { prisma }        from "@/lib/prisma"
 import { saldoDisponivel } from "@/lib/packages"
 import { AgendaGrid }    from "@/app/(colaborador)/colaborador/agenda/agenda-grid"
@@ -112,6 +113,7 @@ export default async function AdminAgendaPage({ searchParams }: AgendaPageProps)
       isGroupLesson: isGroup,
       groupSize:     isGroup ? l.participants.length : null,
       groupMates:    l.participants.slice(1).map(p => p.student.name ?? "Aluno"),
+      participantes: participantesDoSlot(l.participants),
       packageStatus: "pago" as const,
       lessonType,
       blocksAgenda:  l.blocksAgenda,

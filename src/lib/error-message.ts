@@ -86,7 +86,7 @@ const CONHECIDOS: { teste: RegExp; frase: string }[] = [
 
 /** A mensagem parece escrita para uma pessoa, e não para um programador? */
 function pareceHumana(msg: string): boolean {
-  if (msg.length === 0 || msg.length > 320) return false
+  if (msg.length === 0 || msg.length > 600) return false
   if (msg.includes("\n")) return false                    // stack trace / erro do Prisma
   if (TECNICO.some((t) => msg.includes(t))) return false
   if (/^[A-Z][a-z]+Error\b/.test(msg)) return false       // "TypeError: ..."

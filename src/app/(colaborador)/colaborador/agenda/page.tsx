@@ -1,3 +1,4 @@
+import { listaDeNomes, participantesDoSlot } from "@/lib/lesson-slot"
 import { prisma }             from "@/lib/prisma"
 import { saldoDisponivel } from "@/lib/packages"
 import type { PackageStatus } from "@prisma/client"
@@ -91,6 +92,7 @@ function mapToLessonSlot(
     isGroupLesson: isGroup,
     groupSize:     isGroup ? l.participants.length : null,
     groupMates:    l.participants.slice(1).map(p => p.student.name ?? "Aluno"),
+    participantes: participantesDoSlot(l.participants),
     packageStatus,
     lessonType,
     blocksAgenda:  l.blocksAgenda,
@@ -254,11 +256,9 @@ export default async function ColaboradorAgendaPage({ searchParams }: AgendaPage
   const confirmacaoItems: ConfirmacaoItem[] = (() => {
     const items: ConfirmacaoItem[] = []
 
-    // 1. Responsáveis (uma linha por aula)
-    for (const lesson of scheduledLessons) {
-      const first    = lesson.participants[0]
-      if (!first) continue
-      const student  = first.student
+    // 1. Responsáveis (uma linha por aluno: dupla e grupo avisam todos)
+    for (const { lesson, participante } of scheduledLessons.flatMap(l => l.participants.map(participante => ({ lesson: l, participante })))) {
+      const student  = participante.student
       const guardian = student.guardian
       const time     = formatBR(lesson.scheduledAt, "HH:mm")
       const modality = lesson.modality === "ONLINE" ? "online" : "sede"
@@ -271,8 +271,9 @@ export default async function ColaboradorAgendaPage({ searchParams }: AgendaPage
       const email    = guardian?.user.email ?? student.user?.email ?? null
 
       items.push({
-        key:           `responsavel-${lesson.id}`,
+        key:           `responsavel-${lesson.id}-${participante.studentId}`,
         lessonId:      lesson.id,
+        studentId:     participante.studentId,
         tipo:          "responsavel",
         recipientName: guardianName,
         recipientRole: `resp. de ${studentFirst}`,
@@ -286,8 +287,9 @@ export default async function ColaboradorAgendaPage({ searchParams }: AgendaPage
       // 3. Pacote vencido
       if (isOverdue) {
         items.push({
-          key:           `pacote-${lesson.id}`,
+          key:           `pacote-${lesson.id}-${participante.studentId}`,
           lessonId:      lesson.id,
+          studentId:     participante.studentId,
           tipo:          "pacote",
           recipientName: guardianName,
           recipientRole: `pacote · ${studentFirst}`,
@@ -313,7 +315,9 @@ export default async function ColaboradorAgendaPage({ searchParams }: AgendaPage
         .sort((a, b) => a.scheduledAt.getTime() - b.scheduledAt.getTime())
         .map(l => {
           const t = formatBR(l.scheduledAt, "HH:mm")
-          const s = (l.participants[0]?.student.name ?? "aluno").split(" ")[0]
+          const s = l.lessonType === "AULAO" || l.lessonType === "COMPROMISSO"
+            ? (l.title ?? "aulão")
+            : listaDeNomes(l.participants.map(p => p.student.name.split(" ")[0])) || "aluno"
           return `${t} ${s}`
         })
         .join(" · ")

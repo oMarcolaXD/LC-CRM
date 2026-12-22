@@ -12,13 +12,16 @@ import { toast }   from "sonner"
 import {
   Users, Loader2, MapPin, Wifi, Building2, Home, X, BookOpen,
 } from "lucide-react"
-import { format, parseISO } from "date-fns"
+import { addDays, endOfMonth, format, parseISO } from "date-fns"
 import { mensagemDeErro } from "@/lib/error-message"
 import { ouFalhe } from "@/lib/action-result"
-import { ETEC_AULAS } from "@/lib/constants/student-tags"
+import { CURSINHO_AULAS } from "@/lib/constants/student-tags"
 import { TeacherSubjectPicker } from "@/components/shared/teacher-subject-picker"
 
 const DIAS_DA_SEMANA = ["Dom", "Seg", "Ter", "Qua", "Qui", "Sex", "Sáb"]
+const MESES = ["Jan", "Fev", "Mar", "Abr", "Mai", "Jun", "Jul", "Ago", "Set", "Out", "Nov", "Dez"]
+/** Ano letivo de quem lança a partir de uma data: em nov/dez já é o ano seguinte. */
+const anoDoCurso = (dia: string) => Number(dia.slice(0, 4)) + (Number(dia.slice(5, 7)) >= 11 ? 1 : 0)
 
 interface StudentOption { id: string; name: string }
 interface TeacherOption {
@@ -76,6 +79,9 @@ export function CreateAulaoDialog({ open, onClose, students, teachers, defaultDa
   const [recurrenceEndsAt, setRecurrenceEndsAt] = useState("")
   // Dias da repetição semanal do ETEC (0 = domingo); a turma já traz os dela
   const [weekdays,         setWeekdays]         = useState<number[]>([])
+  // Repetição mensal do cursinho: toda semana, só nos meses marcados (1 = janeiro)
+  const [meses,            setMeses]            = useState<number[]>([])
+  const [anoMeses,         setAnoMeses]         = useState(() => anoDoCurso(today))
   const [pending, start]   = useTransition()
 
   const teacher        = teachers.find(t => t.id === teacherId)
@@ -116,22 +122,38 @@ export function CreateAulaoDialog({ open, onClose, students, teachers, defaultDa
     setRecurrence("")
     setRecurrenceEndsAt("")
     setWeekdays([])
+    setMeses([])
+    setAnoMeses(anoDoCurso(today))
     onClose()
   }
 
-  const variosDias = etec && recurrence === "WEEKLY"
+  const porMes     = etec && recurrence === "MONTHLY"
+  const variosDias = etec && (recurrence === "WEEKLY" || porMes)
+
+  // Por mês: do dia 1º do primeiro mês (ou da data escolhida, se for depois) até o fim do último
+  const primeiroMes = porMes && meses.length > 0 ? `${anoMeses}-${String(Math.min(...meses)).padStart(2, "0")}-01` : ""
+  const inicio      = primeiroMes > date ? primeiroMes : date
+  const fim         = primeiroMes ? format(endOfMonth(new Date(anoMeses, Math.max(...meses) - 1, 1)), "yyyy-MM-dd") : recurrenceEndsAt
+  const diasDoCurso: string[] = []
+  if (primeiroMes) {
+    for (let d = parseISO(inicio); format(d, "yyyy-MM-dd") <= fim; d = addDays(d, 1)) {
+      if (weekdays.includes(d.getDay()) && meses.includes(d.getMonth() + 1)) diasDoCurso.push(format(d, "yyyy-MM-dd"))
+    }
+  }
 
   function submit() {
-    if (!title.trim()) { toast.error(etec ? "Escolha a turma do ETEC" : "Informe um título para o aulão"); return }
+    if (!title.trim()) { toast.error(etec ? "Escolha a turma do cursinho" : "Informe um título para o aulão"); return }
     if (!teacherId || !subjectId) { toast.error("Selecione professor e matéria"); return }
     if (!isFree) {
       const price = parseFloat(pricePerStudent.replace(",", "."))
       if (isNaN(price) || price <= 0) { toast.error("Informe um valor válido por aluno"); return }
     }
-    if (recurrence && !recurrenceEndsAt) { toast.error("Informe a data final da recorrência"); return }
-    if (recurrence && recurrenceEndsAt <= date) { toast.error("A data final deve ser posterior à data do aulão"); return }
+    if (porMes && meses.length === 0) { toast.error("Escolha os meses"); return }
+    if (recurrence && !porMes && !recurrenceEndsAt) { toast.error("Informe a data final da recorrência"); return }
+    if (recurrence && !porMes && recurrenceEndsAt <= date) { toast.error("A data final deve ser posterior à data do aulão"); return }
 
     if (variosDias && weekdays.length === 0) { toast.error("Escolha os dias da semana"); return }
+    if (porMes && diasDoCurso.length === 0) { toast.error("Nenhuma aula cai nesses meses a partir da data escolhida"); return }
 
     start(async () => {
       try {
@@ -139,7 +161,7 @@ export function CreateAulaoDialog({ open, onClose, students, teachers, defaultDa
           teacherId,
           subjectId,
           title:           title.trim(),
-          date,
+          date:            inicio,
           time,
           duration,
           modality,
@@ -149,14 +171,19 @@ export function CreateAulaoDialog({ open, onClose, students, teachers, defaultDa
           studentIds:      selectedStudentIds,
           teacherOnsite:   modality === "ONLINE" ? teacherOnsite : undefined,
           recurrence:      recurrence
-            ? { rule: recurrence, endsAt: recurrenceEndsAt, weekdays: variosDias ? weekdays : undefined }
+            ? {
+                rule:     porMes ? "WEEKLY" : recurrence,
+                endsAt:   fim,
+                weekdays: variosDias ? weekdays : undefined,
+                months:   porMes ? meses : undefined,
+              }
             : undefined,
         }))
         toast.success(!etec ? "Aulão criado com sucesso"
-          : result.total > 1 ? `${result.total} aulas do ETEC criadas` : "Aula do ETEC criada")
+          : result.total > 1 ? `${result.total} aulas do cursinho criadas` : "Aula do cursinho criada")
         router.refresh()
         // Se a data inicial não é um dos dias da série, não há aula nela para mostrar
-        if (result?.id && (!variosDias || weekdays.includes(parseISO(date).getDay()))) {
+        if (result?.id && (porMes ? diasDoCurso[0] === date : !variosDias || weekdays.includes(parseISO(date).getDay()))) {
           onCreated?.({
             id:         result.id,
             teacherId,
@@ -184,17 +211,17 @@ export function CreateAulaoDialog({ open, onClose, students, teachers, defaultDa
         <DialogHeader>
           <DialogTitle className="flex items-center gap-2">
             <BookOpen className="w-4 h-4 text-violet-600" />
-            {etec ? "Nova aula ETEC" : "Criar Aulão"}
+            {etec ? "Nova aula de cursinho" : "Criar Aulão"}
           </DialogTitle>
         </DialogHeader>
 
         <div className="space-y-4">
-          {/* Turma do ETEC */}
+          {/* Turma do cursinho */}
           {etec && (
             <div>
               <p className="text-xs font-medium">Turma <span className="text-destructive">*</span></p>
-              <div className="mt-1 grid grid-cols-3 gap-1.5">
-                {ETEC_AULAS.map(a => (
+              <div className="mt-1 grid grid-cols-2 gap-1.5">
+                {CURSINHO_AULAS.map(a => (
                   <button
                     key={a.titulo}
                     type="button"
@@ -270,7 +297,11 @@ export function CreateAulaoDialog({ open, onClose, students, teachers, defaultDa
                 <button
                   key={rule}
                   type="button"
-                  onClick={() => setRecurrence(rule)}
+                  onClick={() => {
+                    setRecurrence(rule)
+                    // Curso costuma ir de fevereiro a dezembro: já vem marcado, é só ajustar
+                    if (etec && rule === "MONTHLY" && meses.length === 0) setMeses([2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12])
+                  }}
                   className={`rounded-lg border px-2 py-1.5 text-xs font-medium transition-colors ${
                     recurrence === rule
                       ? "bg-violet-600 text-white border-violet-600"
@@ -313,8 +344,50 @@ export function CreateAulaoDialog({ open, onClose, students, teachers, defaultDa
             </div>
           )}
 
+          {/* Meses do curso */}
+          {porMes && (
+            <div>
+              <div className="flex items-center justify-between gap-2">
+                <p className="text-xs font-medium">Meses <span className="text-destructive">*</span></p>
+                <select
+                  aria-label="Ano do curso"
+                  value={anoMeses}
+                  onChange={e => setAnoMeses(Number(e.target.value))}
+                  className="h-7 rounded-lg border border-input bg-background px-2 text-xs focus:outline-none focus:ring-2 focus:ring-primary/30"
+                >
+                  {[...new Set([Number(today.slice(0, 4)), Number(today.slice(0, 4)) + 1, anoMeses])].sort().map(a => <option key={a} value={a}>{a}</option>)}
+                </select>
+              </div>
+              <div className="mt-1 grid grid-cols-6 gap-1.5">
+                {MESES.map((nome, i) => {
+                  const marcado = meses.includes(i + 1)
+                  return (
+                    <button
+                      key={nome}
+                      type="button"
+                      aria-pressed={marcado}
+                      onClick={() => setMeses(prev => marcado ? prev.filter(m => m !== i + 1) : [...prev, i + 1])}
+                      className={`rounded-lg border py-1.5 text-xs font-medium transition-colors ${
+                        marcado
+                          ? "bg-violet-600 text-white border-violet-600"
+                          : "bg-background text-muted-foreground border-input hover:bg-muted/50"
+                      }`}
+                    >
+                      {nome}
+                    </button>
+                  )
+                })}
+              </div>
+              <p className="mt-1.5 text-xs text-muted-foreground">
+                {diasDoCurso.length > 0
+                  ? `Vai criar ${diasDoCurso.length} aula${diasDoCurso.length > 1 ? "s" : ""}, de ${format(parseISO(diasDoCurso[0]), "dd/MM/yyyy")} a ${format(parseISO(diasDoCurso[diasDoCurso.length - 1]), "dd/MM/yyyy")}. Feriados não são pulados.`
+                  : "Escolha os dias e os meses. As aulas começam a partir da data lá de cima."}
+              </p>
+            </div>
+          )}
+
           {/* Data final da recorrência */}
-          {recurrence && (
+          {recurrence && !porMes && (
             <div>
               <label className="text-xs font-medium">
                 Repetir até <span className="text-destructive">*</span>

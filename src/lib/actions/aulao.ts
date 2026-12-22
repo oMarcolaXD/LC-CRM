@@ -1,5 +1,6 @@
 "use server"
 
+import { aulaCursinho } from "@/lib/constants/student-tags"
 import type { Prisma }    from "@prisma/client"
 import { prisma }         from "@/lib/prisma"
 import { auth }           from "@/lib/auth"
@@ -227,6 +228,8 @@ export async function renameAulaoAction(lessonId: string, title: string) {
   if (!lesson) throw new Error("Aulão não encontrado")
   if (!["AULAO", "GROUP"].includes(lesson.lessonType)) throw new Error("Esta aula não é um aulão")
 
+  if (aulaCursinho(lesson) && trimmed !== lesson.title) throw new Error("O título das aulas de cursinho é fixo: é por ele que o sistema sabe quem avisar")
+
   await prisma.lesson.update({ where: { id: lessonId }, data: { title: trimmed } })
 
   for (const path of REVALIDATE_PATHS) revalidatePath(path)
@@ -291,6 +294,7 @@ async function editarAulao(input: UpdateAulaoInput): Promise<UpdateAulaoResult> 
 
   const title = input.title.trim()
   if (!title) throw new Error("Informe um título para o aulão")
+  if (aulaCursinho(lesson) && title !== lesson.title) throw new Error("O título das aulas de cursinho é fixo: é por ele que o sistema sabe quem avisar")
 
   const duration = Math.round(input.duration)
   if (!Number.isFinite(duration) || duration < 15 || duration > 480) {

@@ -844,12 +844,14 @@ export async function markPaymentPaidColaboradorAction(id: string, method?: stri
 export async function sendConfirmationsBatchAction(items: {
   key:      string
   lessonId: string
+  /** Em dupla e grupo, qual dos alunos é o avisado. */
+  studentId?: string
   tipo:     "responsavel" | "professor" | "pacote"
   mensagem: string
 }[]): Promise<{ sent: number; delivered: number; confirmed: number; problema: string | null }> {
   await requireCollaboratorOrAdmin()
 
-  const avisados = new Set<string>()   // lessonIds cujo responsável foi avisado
+  const avisados = new Set<string>()   // "aula:aluno" cujo responsável foi avisado
 
   // Todas as aulas do lote numa consulta só (antes: uma consulta por item).
   const lessons = await prisma.lesson.findMany({
@@ -864,7 +866,6 @@ export async function sendConfirmationsBatchAction(items: {
             },
           },
         },
-        take: 1,
       },
       teacher: { include: { user: true } },
       subject: true,
@@ -881,8 +882,10 @@ export async function sendConfirmationsBatchAction(items: {
     if (!lesson) return null
 
     if (!paraProfessor) {
-      const first    = lesson.participants[0]
-      const student  = first?.student
+      const participante = item.studentId
+        ? lesson.participants.find((p) => p.studentId === item.studentId)
+        : lesson.participants[0]
+      const student  = participante?.student
       const guardian = student?.guardian
       const userId   = guardian?.userId ?? student?.userId
       if (!userId) return null
@@ -901,7 +904,7 @@ export async function sendConfirmationsBatchAction(items: {
       })
       // Só confirma a aula se a mensagem realmente saiu (itens de cobrança de
       // pacote não confirmam nada, mesmo indo para o responsável).
-      if (item.tipo === "responsavel" && countsAsSent(r)) avisados.add(item.lessonId)
+      if (item.tipo === "responsavel" && countsAsSent(r)) avisados.add(`${lesson.id}:${participante!.studentId}`)
       return r
     } else {
       return notify({
@@ -922,7 +925,11 @@ export async function sendConfirmationsBatchAction(items: {
 
   // Fecha o ciclo: só aulas ainda agendadas cujo responsável/aluno foi avisado
   // de fato. O filtro de status evita ressuscitar aula cancelada/realizada.
-  const toConfirm = [...avisados]
+  // Dupla e grupo só ficam confirmados quando todos foram avisados: se um envio
+  // falhar, a aula continua na lista para tentar de novo.
+  const toConfirm = lessons
+    .filter((l) => l.participants.length > 0 && l.participants.every((p) => avisados.has(`${l.id}:${p.studentId}`)))
+    .map((l) => l.id)
 
   let confirmed = 0
   if (toConfirm.length > 0) {

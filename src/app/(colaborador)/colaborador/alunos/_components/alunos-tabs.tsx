@@ -1,5 +1,5 @@
 import Link from "next/link"
-import { Megaphone } from "lucide-react"
+import { Megaphone, UserSearch } from "lucide-react"
 import type { AbaAlunos, ContagemAbas } from "@/lib/alunos-situacao"
 
 const ABAS: { key: AbaAlunos; label: string }[] = [
@@ -12,7 +12,7 @@ const ABAS: { key: AbaAlunos; label: string }[] = [
 /** Abas da lista de alunos. `base` = endereço da lista (admin ou colaborador). */
 export function AlunosTabs({ base, ativa, contagens }: {
   base:      string
-  ativa:     AbaAlunos | "campanhas"
+  ativa:     AbaAlunos | "campanhas" | "responsaveis"
   contagens: ContagemAbas
 }) {
   return (
@@ -37,17 +37,30 @@ export function AlunosTabs({ base, ativa, contagens }: {
           </Link>
         ))}
       </div>
-      <Link
-        href={`/colaborador/alunos/campanhas?voltar=${encodeURIComponent(base)}`}
-        className={`flex items-center gap-1.5 px-4 py-2 text-sm font-medium border-b-2 transition-colors -mb-px ${
-          ativa === "campanhas"
-            ? "border-primary text-primary"
-            : "border-transparent text-muted-foreground hover:text-foreground"
-        }`}
-      >
-        <Megaphone className="w-4 h-4" />
-        Listas para campanhas
-      </Link>
+      <div className="flex flex-wrap items-center">
+        <Link
+          href={`/colaborador/alunos/responsaveis?voltar=${encodeURIComponent(base)}`}
+          className={`flex items-center gap-1.5 px-4 py-2 text-sm font-medium border-b-2 transition-colors -mb-px ${
+            ativa === "responsaveis"
+              ? "border-primary text-primary"
+              : "border-transparent text-muted-foreground hover:text-foreground"
+          }`}
+        >
+          <UserSearch className="w-4 h-4" />
+          Conferir responsáveis
+        </Link>
+        <Link
+          href={`/colaborador/alunos/campanhas?voltar=${encodeURIComponent(base)}`}
+          className={`flex items-center gap-1.5 px-4 py-2 text-sm font-medium border-b-2 transition-colors -mb-px ${
+            ativa === "campanhas"
+              ? "border-primary text-primary"
+              : "border-transparent text-muted-foreground hover:text-foreground"
+          }`}
+        >
+          <Megaphone className="w-4 h-4" />
+          Listas para campanhas
+        </Link>
+      </div>
     </div>
   )
 }

@@ -12,8 +12,9 @@ import { format, parseISO, isToday, isTomorrow } from "date-fns"
 import { ptBR } from "date-fns/locale"
 import { somaAulas, fmtAulas, labelAulas } from "@/lib/lessons"
 import { buscarAlunosEtecAction, type AlunoEtec } from "@/lib/actions/etec"
-import { aulaEtec } from "@/lib/constants/student-tags"
+import { aulaCursinho, aulaEtec } from "@/lib/constants/student-tags"
 import { aulaEtecDoAluno } from "@/lib/etec"
+import { aulaPorAluno, listaDeNomes, nomeDaAula } from "@/lib/lesson-slot"
 import { mensagemDeErro } from "@/lib/error-message"
 
 interface ExportAgendaDialogProps {
@@ -163,11 +164,6 @@ export function generateStudentWhatsappText(
   return text
 }
 
-/** "Ana" · "Ana e Pedro" · "Ana, Pedro e Lia" */
-function listaDeNomes(nomes: string[]): string {
-  return nomes.length <= 1 ? (nomes[0] ?? "") : `${nomes.slice(0, -1).join(", ")} e ${nomes[nomes.length - 1]}`
-}
-
 export function generateTeacherWhatsappText(
   teacherName: string,
   teacherLessons: LessonSlot[],
@@ -187,9 +183,9 @@ export function generateTeacherWhatsappText(
     const startTime = l.time
     const endTime = calculateEndTime(startTime, l.duration)
 
-    const etec = aulaEtec(l)
+    const cursinho = aulaCursinho(l)
     let formatTag = ""
-    if (etec) {
+    if (cursinho) {
       formatTag = ""
     } else if (l.lessonType === "AULAO") {
       formatTag = "Aulão"
@@ -206,21 +202,17 @@ export function generateTeacherWhatsappText(
       modStr = ` (${formatTag})`
     }
 
-    let studentDisplayName = l.studentName || (l.lessonType === "COMPROMISSO" ? (l.title ?? "Compromisso") : "Aluno")
-    if (etec) {
-      studentDisplayName = etec.titulo
-    } else if (l.isGroupLesson && l.groupMates && l.groupMates.length > 0) {
-      studentDisplayName = `${studentDisplayName} e ${l.groupMates.join(", ")}`
-    } else if (l.lessonType === "AULAO") {
-      studentDisplayName = `${l.title ?? "Aulão"} (${l.groupSize ?? l.capacity ?? "Turma"} alunos)`
-    }
+    const horario = `*Horário:* das ${startTime} às ${endTime}.`
+    if (l.lessonType === "COMPROMISSO") return [`*Compromisso:* ${nomeDaAula(l)}.`, horario].join("\n")
 
-    const subjectTitle = l.lessonType === "AULAO" && l.title && !etec ? l.title : l.subjectName
-
+    // Aulão: só a turma e quantos são, sem listar os alunos
+    const aulao     = l.lessonType === "AULAO"
+    const inscritos = l.participantes?.length ?? 0
+    const total     = aulao && !cursinho && inscritos > 0 ? ` (${inscritos} aluno${inscritos > 1 ? "s" : ""})` : ""
     return [
-      `*${etec ? "Turma" : "Aluno"}:* ${studentDisplayName}.`,
-      `*Horário:* das ${startTime} às ${endTime}.`,
-      `*Matéria:* ${subjectTitle}${modStr}.`,
+      `*${aulao ? "Turma" : "Aluno"}:* ${nomeDaAula(l)}${total}.`,
+      horario,
+      `*Matéria:* ${l.subjectName}${modStr}.`,
     ].join("\n")
   })
 
@@ -243,12 +235,18 @@ export function generateGeneralWhatsappText(
   for (const l of sortedAll) {
     const tName = teachers.find(t => t.id === l.teacherId)?.name ?? "Prof."
     const mod = l.modality === "ONLINE" ? "Online" : "Presencial"
-    const sName = aulaEtec(l)?.titulo ?? (l.studentName || (l.lessonType === "COMPROMISSO" ? (l.title ?? "Compromisso") : "Aluno"))
-    text += `• *${l.time}* | ${sName} — ${l.subjectName} (${tName} · ${mod})\n`
+    text += `• *${l.time}* | ${nomeDaAula(l)} — ${l.subjectName} (${tName} · ${mod})\n`
   }
 
   text += `\n— Lição de Casa CRM`
   return text
+}
+
+/** Aula dos cursinhos que são online (ETEC e Provão): fica na agenda, mas não na lista impressa. */
+function cursinhoOnline(l: LessonSlot): boolean {
+  if (l.modality !== "ONLINE") return false
+  // O texto "Provão" cobre as aulas lançadas antes do botão "Aula cursinho"
+  return Boolean(aulaCursinho(l)) || /prov[aã]o/i.test(`${l.title ?? ""} ${l.subjectName}`)
 }
 
 export function ExportAgendaDialog({
@@ -298,7 +296,7 @@ export function ExportAgendaDialog({
   }
   // Uma linha por aluno, no formato das particulares: a mensagem sai no mesmo modelo.
   const linhasDeAluno: LessonSlot[] = [
-    ...activeLessons.filter(l => !aulaEtec(l)),
+    ...activeLessons.filter(l => !aulaEtec(l)).flatMap(aulaPorAluno),
     ...aulasEtec.flatMap(l => turmaDaAula(l).map(a => aulaEtecDoAluno(l, a))),
   ]
 
@@ -391,8 +389,8 @@ export function ExportAgendaDialog({
               ${group.lessons.map(l => `
                 <tr>
                   <td class="font-bold">${l.time}</td>
-                  <td>${aulaEtec(l)?.titulo ?? (l.studentName || (l.lessonType === "COMPROMISSO" ? (l.title ?? "Compromisso") : "Aluno"))}</td>
-                  <td>${l.guardianName ?? "—"}</td>
+                  <td>${escapeHtml(nomeDaAula(l))}</td>
+                  <td>${escapeHtml(listaDeNomes([...new Set(aulaPorAluno(l).map(a => a.guardianName ?? "").filter(Boolean))]) || "—")}</td>
                   <td>${l.subjectName}</td>
                   <td><span class="badge ${l.modality === "ONLINE" ? "badge-blue" : "badge-orange"}">${l.modality === "ONLINE" ? "Online" : "Presencial"}</span></td>
                   <td><span class="badge badge-gray">${STATUS_LABEL[l.status] ?? l.status}</span></td>
@@ -433,17 +431,29 @@ export function ExportAgendaDialog({
         </div>
       `).join("")
     } else {
-      // Aulões não descontam pacote nem têm aluno vinculado: saem da lista
-      // principal e cada um ganha uma página própria com linhas para assinar.
+      // Aulão presencial sai da lista principal e ganha uma página própria com
+      // linhas para assinar. No online ninguém assina: fica na lista, com a
+      // caixinha para a escola dar o visto. O ETEC presencial tem a página só
+      // dele; ETEC e Provão online não são impressos.
+      const temPagina = (l: LessonSlot) => l.lessonType === "AULAO" && l.modality !== "ONLINE"
       const sortedAll = activeLessons
-        .filter(l => l.lessonType !== "AULAO")
+        .filter(l => !temPagina(l) && !cursinhoOnline(l))
+        // Dupla e grupo: uma linha por aluno, cada um com o seu lugar de assinar
+        .flatMap(l => {
+          const porAluno = l.lessonType === "AULAO" ? [] : aulaPorAluno(l)
+          return porAluno.length > 0 ? porAluno : [l]
+        })
         .sort((a, b) => a.startMin - b.startMin)
       const auloes = activeLessons
-        .filter(l => l.lessonType === "AULAO")
+        .filter(l => temPagina(l) && !aulaEtec(l))
         .sort((a, b) => a.startMin - b.startMin)
       const linhas = Math.max(1, Math.min(60, Math.floor(linhasAulao) || 10))
 
-      const paginasAulao = auloes.map((l, idx) => {
+      const etecDoDia = aulasEtec
+        .filter(l => !cursinhoOnline(l))
+        .sort((a, b) => a.startMin - b.startMin)
+
+      const listaDePresenca = (l: LessonSlot, novaPagina: boolean) => {
         const tName  = teachers.find(t => t.id === l.teacherId)?.name ?? "Prof."
         const nomes  = aulaEtec(l) ? turmaDaAula(l).map(a => a.nome) : [l.studentName, ...(l.groupMates ?? [])].filter(Boolean)
         const total  = Math.max(linhas, nomes.length)
@@ -453,10 +463,8 @@ export function ExportAgendaDialog({
             <td>${nomes[i] ? escapeHtml(nomes[i]) : `<div class="linha-assinatura"></div>`}</td>
             <td class="col-assinatura"><div class="linha-assinatura"></div></td>
           </tr>`).join("")
-        // Sem aulas particulares no dia, o primeiro aulão fica na 1ª página, junto do cabeçalho.
-        const quebra = idx === 0 && sortedAll.length === 0 ? " sem-quebra" : ""
         return `
-        <div class="pagina-aulao${quebra}">
+        <div class="pagina-aulao${novaPagina ? "" : " sem-quebra"}">
           <h3 class="section-title">🎤 ${aulaEtec(l) || /^\s*aul[aã]o/i.test(l.title ?? "") ? "" : "Aulão — "}${escapeHtml(l.title ?? l.subjectName)}</h3>
           <div class="aulao-info">
             <span><strong>Horário:</strong> ${l.time}</span>
@@ -475,9 +483,20 @@ export function ExportAgendaDialog({
             <tbody>${rows}</tbody>
           </table>
         </div>`
-      }).join("")
+      }
 
-      bodyHtml = (sortedAll.length > 0 || auloes.length === 0 ? `
+      // Sem aulas particulares no dia, o primeiro aulão fica na 1ª página, junto do cabeçalho.
+      const paginasAulao = auloes
+        .map((l, idx) => listaDePresenca(l, idx > 0 || sortedAll.length > 0))
+        .join("")
+
+      const paginaEtec = etecDoDia.length === 0 ? "" : `
+        <div class="pagina-aulao${sortedAll.length > 0 || auloes.length > 0 ? "" : " sem-quebra"}">
+          <h2 class="titulo-etec">Cursinho ETEC</h2>
+          ${etecDoDia.map(l => listaDePresenca(l, false)).join("")}
+        </div>`
+
+      bodyHtml = (sortedAll.length > 0 || auloes.length + etecDoDia.length === 0 ? `
         <div class="section-group">
           <h3 class="section-title">📋 Lista Cronológica de Aulas</h3>
           <table class="com-assinatura">
@@ -490,7 +509,7 @@ export function ExportAgendaDialog({
                 <th>Matéria</th>
                 <th style="width: 90px;">Modalidade</th>
                 <th style="width: 80px;">Status</th>
-                <th class="col-assinatura">Assinatura do aluno</th>
+                <th class="col-assinatura">Assinatura / visto</th>
               </tr>
             </thead>
             <tbody>
@@ -499,22 +518,22 @@ export function ExportAgendaDialog({
                 return `
                 <tr>
                   <td class="font-bold">${l.time}</td>
-                  <td>${l.studentName || (l.lessonType === "COMPROMISSO" ? (l.title ?? "Compromisso") : "Aluno")}</td>
-                  <td>${l.guardianName ?? "—"}</td>
+                  <td>${escapeHtml(l.studentId && l.lessonType !== "AULAO" ? l.studentName : nomeDaAula(l))}</td>
+                  <td>${escapeHtml(l.lessonType === "AULAO" ? "—" : l.guardianName ?? "—")}</td>
                   <td>${tName}</td>
                   <td>${l.subjectName}</td>
                   <td><span class="badge ${l.modality === "ONLINE" ? "badge-blue" : "badge-orange"}">${l.modality === "ONLINE" ? "Online" : "Presencial"}</span></td>
                   <td><span class="badge badge-gray">${STATUS_LABEL[l.status] ?? l.status}</span></td>
-                  <td class="col-assinatura"><div class="linha-assinatura"></div></td>
+                  <td class="col-assinatura">${l.modality === "ONLINE" ? `<div class="caixa-visto"></div>` : `<div class="linha-assinatura"></div>`}</td>
                 </tr>
               `}).join("")}
             </tbody>
           </table>
         </div>
-      ` : "") + paginasAulao
+      ` : "") + paginasAulao + paginaEtec
     }
 
-    // A agenda geral é impressa em paisagem e assinada pelo aluno em cada aula.
+    // A agenda geral é impressa em paisagem: o aluno assina as presenciais e a escola dá o visto nas online.
     const pageCss = groupBy === "general"
       ? `@page { size: A4 landscape; margin: 10mm; }`
       : ""
@@ -641,6 +660,9 @@ export function ExportAgendaDialog({
           table.com-assinatura td { height: 40px; vertical-align: bottom; }
           table.com-assinatura tr { page-break-inside: avoid; }
           .linha-assinatura { border-bottom: 1px solid #475569; height: 22px; margin-bottom: 2px; }
+          .caixa-visto { width: 20px; height: 20px; border: 1.5px solid #475569; border-radius: 3px; margin: 0 auto 2px; }
+          .titulo-etec { font-size: 17px; font-weight: 800; color: #0f172a; margin-bottom: 12px; }
+          .pagina-aulao .pagina-aulao { margin-bottom: 24px; }
           .pagina-aulao { page-break-before: always; break-before: page; padding-top: 4px; }
           .pagina-aulao.sem-quebra { page-break-before: auto; break-before: auto; }
           .aulao-info { display: flex; flex-wrap: wrap; gap: 6px 22px; font-size: 12px; color: #334155; margin: 0 0 12px 4px; }
@@ -663,7 +685,7 @@ export function ExportAgendaDialog({
           </div>
           <div class="meta-info">
             <div class="meta-date">${formattedDate}</div>
-            <div class="meta-summary">${activeLessons.length} aulas agendadas · ${teachers.length} professores</div>
+            <div class="meta-summary">${groupBy === "general" ? activeLessons.filter(l => !cursinhoOnline(l)).length : activeLessons.length} aulas agendadas · ${teachers.length} professores</div>
           </div>
         </div>
 
@@ -857,7 +879,7 @@ export function ExportAgendaDialog({
                             <LinhaAula
                               key={l.id}
                               time={l.time}
-                              titulo={l.studentName || (l.lessonType === "AULAO" ? (l.title ?? "Aulão") : l.lessonType === "COMPROMISSO" ? (l.title ?? "Compromisso") : "Aluno")}
+                              titulo={nomeDaAula(l)}
                               detalhe={l.subjectName}
                               modality={l.modality}
                             />
@@ -876,7 +898,7 @@ export function ExportAgendaDialog({
                       <LinhaAula
                         key={l.id}
                         time={l.time}
-                        titulo={l.studentName || (l.lessonType === "AULAO" ? (l.title ?? "Aulão") : l.lessonType === "COMPROMISSO" ? (l.title ?? "Compromisso") : "Aluno")}
+                        titulo={nomeDaAula(l)}
                         detalhe={`${l.subjectName} · com ${teachers.find(t => t.id === l.teacherId)?.name ?? "Prof."}`}
                         modality={l.modality}
                       />
@@ -894,11 +916,11 @@ export function ExportAgendaDialog({
           </div>
         </div>
 
-        {groupBy === "general" && activeLessons.some(l => l.lessonType === "AULAO") && (
+        {groupBy === "general" && activeLessons.some(l => l.lessonType === "AULAO" && l.modality !== "ONLINE") && (
           <label className="mt-3 flex items-center justify-between gap-3 rounded-lg border border-border bg-muted/30 px-3 py-2 text-xs shrink-0">
             <span>
               <span className="font-medium text-foreground">Espaços de assinatura por aulão</span>
-              <span className="block text-muted-foreground">Cada aulão sai numa página separada da lista de aulas.</span>
+              <span className="block text-muted-foreground">Só nos presenciais. O ETEC sai numa página só dele; ETEC e Provão online não são impressos.</span>
             </span>
             <input
               type="number"

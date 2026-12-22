@@ -458,7 +458,7 @@ export function StudentsBoard({
           ))}
           {proximasEtec?.length === 0 && (
             <p className="text-xs text-muted-foreground">
-              Nenhuma aula ETEC presencial na agenda. Lance em Agenda → Aula ETEC para copiar as mensagens daqui.
+              Nenhuma aula ETEC presencial na agenda. Lance em Agenda → Aula cursinho para copiar as mensagens daqui.
             </p>
           )}
         </div>

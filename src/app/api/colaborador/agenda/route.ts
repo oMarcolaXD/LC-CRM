@@ -1,3 +1,4 @@
+import { participantesDoSlot } from "@/lib/lesson-slot"
 import { NextRequest, NextResponse } from "next/server"
 import { auth }    from "@/lib/auth"
 import { prisma }  from "@/lib/prisma"
@@ -69,8 +70,10 @@ function mapLesson(l: RawLesson) {
     isGroupLesson: isGroup,
     groupSize:     isGroup ? l.participants.length : null,
     groupMates:    l.participants.slice(1).map(p => p.student.name ?? "Aluno"),
+    participantes: participantesDoSlot(l.participants),
     packageStatus,
     lessonType:    lessonType,
+    blocksAgenda:  l.blocksAgenda,
     title:         l.title ?? null,
     capacity:      l.capacity ?? null,
   }

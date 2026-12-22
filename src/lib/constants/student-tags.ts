@@ -60,12 +60,24 @@ export function tagsEtecDoFormulario(fd: FormData): string[] {
  * a turma toda recebe confirmação; na online (`turmaId` null), só o professor.
  */
 export const ETEC_AULAS = [
-  ...ETEC_TURMAS.map((t) => ({ turmaId: t.id as string | null, titulo: `ETEC ${t.turma} (presencial)`, botao: t.turma as string, dias: [...t.dias] as number[] })),
-  { turmaId: null, titulo: "ETEC Online", botao: "Online", dias: [] as number[] },
+  ...ETEC_TURMAS.map((t) => ({ turmaId: t.id as string | null, titulo: `ETEC ${t.turma} (presencial)`, botao: `${ETEC_TAG} ${t.turma}`, dias: [...t.dias] as number[] })),
+  { turmaId: null, titulo: "ETEC Online", botao: "ETEC Online", dias: [] as number[] },
 ]
 
 /** A aula da agenda é do cursinho ETEC? Devolve qual, ou null. */
 export function aulaEtec(l: { lessonType: string; title: string | null }) {
   if (l.lessonType !== "AULAO") return null
   return ETEC_AULAS.find((a) => l.title?.trim() === a.titulo) ?? null
+}
+
+/** Tudo o que o botão "Aula cursinho" da agenda oferece. O Provão é só online. */
+export const CURSINHO_AULAS = [
+  ...ETEC_AULAS,
+  { turmaId: null, titulo: "Provão Paulista Online", botao: "Provão Online", dias: [] as number[] },
+]
+
+/** Aula criada pelo botão de cursinho: o título é o que a identifica, então não se edita. */
+export function aulaCursinho(l: { lessonType: string; title: string | null }) {
+  if (l.lessonType !== "AULAO") return null
+  return CURSINHO_AULAS.find((a) => l.title?.trim() === a.titulo) ?? null
 }
