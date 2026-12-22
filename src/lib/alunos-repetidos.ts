@@ -25,6 +25,9 @@ function diferenca(a: string, b: string): number {
   return Math.min(linha[b.length], 3)
 }
 
+/** Grafias do mesmo som: Sophia/Sofia, Thais/Tais, Yasmin/Iasmin, Anna/Ana. */
+const som = (p: string) => p.replace(/PH/g, "F").replace(/TH/g, "T").replace(/Y/g, "I").replace(/(.)\1/g, "$1")
+
 export type NomeIgual = "igual" | "abreviado" | "digitacao"
 
 /**
@@ -39,7 +42,10 @@ export function mesmoAluno(a: string, b: string): NomeIgual | null {
   if (tx === ty) return "igual"
   const [menor, maior] = x.length <= y.length ? [x, y] : [y, x]
   if (menor[0] === maior[0] && menor.length < maior.length && menor.every((p) => maior.includes(p))) return "abreviado"
-  return tx.length >= 10 && x.length === y.length && diferenca(tx, ty) <= 2 ? "digitacao" : null
+  if (tx.length < 10 || x.length !== y.length) return null
+  const [sx, sy] = [x.map(som), y.map(som)]
+  // Primeiro nome com mais de 1 letra diferente é outra pessoa (irmãs Mayumi e Sayuri)
+  return diferenca(sx[0], sy[0]) <= 1 && diferenca(sx.join(" "), sy.join(" ")) <= 2 ? "digitacao" : null
 }
 
 /** `b` é null quando o nome diz que é duplicado mas o outro cadastro não foi achado. */
@@ -58,8 +64,10 @@ export function acharAlunosRepetidos(alunos: AlunoParaComparar[]): ParRepetido[]
       const contato   = mesmoResp || mesmoFone
       const completo  = nome === "igual" && palavrasDoNome(a.nome).length >= 3
       const marcado   = temAdesivo(a.nome) || temAdesivo(b.nome)
+      // Nome comprido com o mesmo primeiro nome: só um sobrenome foi digitado diferente
+      const longo     = nome === "digitacao" && palavrasDoNome(a.nome).length >= 4 && palavrasDoNome(a.nome)[0] === palavrasDoNome(b.nome)[0]
       // Nome parecido sem mais nada em comum são pessoas diferentes
-      if (!contato && !marcado && nome !== "igual") continue
+      if (!contato && !marcado && !longo && nome !== "igual") continue
       pares.push({
         a: a.id, b: b.id,
         // Gêmeos podem ter nomes a uma letra de distância (Luiz e Luiza)

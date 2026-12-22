@@ -65,7 +65,7 @@ const semAcento = (s: string) => s.normalize("NFD").replace(/\p{Diacritic}/gu, "
  * "Adesivos" que a equipe escreve no próprio nome para ninguém usar o cadastro
  * repetido: "Ana Souza (FICHA DUPLICADA)", "João - não marcar aula".
  */
-const ADESIVO = /\b(?:(?:FICHA|CADASTRO|ALUN[AO])\s+)?(?:DUPLICAD[AO]S?|DUPLICIDADE|REPETID[AO]S?)\b|\bNAO\s+(?:MARCAR|AGENDAR|USAR|LANCAR|UTILIZAR)(?:\s+(?:MAIS|AULAS?|NADA|NEST[AE]|ESS[AE]|EST[AE]|FICHA|CADASTRO|AQUI))*\b/g
+const ADESIVO = /\b(?:(?:FICHA|CADASTRO|ALUN[AO])\s+)?(?:DUPLICAD[AO]S?|DUPLICATAS?|DUPLICIDADE|REPETID[AO]S?)\b|\b(?:(?:POR\s+)?FAVOR\s+)?NAO\s+(?:MARCAR|AGENDAR|USAR|LANCAR|UTILIZAR)(?:\s+(?:MAIS|AULAS?|NADA|NEST[AE]|ESS[AE]|EST[AE]|FICHA|CADASTRO|PERFIL|AQUI))*\b/g
 
 export const temAdesivo = (nome: string) => semAcento(nome).search(ADESIVO) >= 0
 
