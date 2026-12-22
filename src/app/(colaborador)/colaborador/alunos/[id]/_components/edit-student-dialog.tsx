@@ -14,6 +14,8 @@ import { PhoneInput }  from "@/components/ui/phone-input"
 import { toast }  from "sonner"
 import { updateStudentAction } from "@/lib/actions/colaborador"
 import { GRADES } from "@/lib/constants/grades"
+import { ETEC_TAG, anoEtecPadrao, lerEtec, tagEtec, trocarTagEtec } from "@/lib/constants/student-tags"
+import { EtecTurmaField } from "@/components/shared/etec-field"
 import { mensagemDeErro } from "@/lib/error-message"
 
 interface Props {
@@ -99,6 +101,9 @@ export function EditStudentDialog({ student, guardian }: Props) {
     })
   }
 
+  const etec    = lerEtec(tags.split(","))
+  const etecAno = etec.ano ?? anoEtecPadrao()
+
   return (
     <>
       <button
@@ -151,7 +156,12 @@ export function EditStudentDialog({ student, guardian }: Props) {
                   <Label className="text-xs">Série / Ano *</Label>
                   <select
                     value={grade}
-                    onChange={e => setGrade(e.target.value)}
+                    onChange={e => {
+                      const g = e.target.value
+                      setGrade(g)
+                      // A turma do ETEC fica nas etiquetas: entra e sai junto com a série
+                      setTags(trocarTagEtec(tags, g === ETEC_TAG ? tagEtec(etec.turmaId, etecAno) : null))
+                    }}
                     className="flex h-9 w-full rounded-lg border border-input bg-background px-3 text-sm focus:outline-none focus:ring-2 focus:ring-ring"
                   >
                     <option value="">Selecione</option>
@@ -180,6 +190,15 @@ export function EditStudentDialog({ student, guardian }: Props) {
                   />
                 </div>
               </div>
+
+              {grade === ETEC_TAG && (
+                <EtecTurmaField
+                  value={etec.turmaId}
+                  onChange={v => setTags(trocarTagEtec(tags, tagEtec(v, etecAno)))}
+                  ano={etecAno}
+                  onAnoChange={a => setTags(trocarTagEtec(tags, tagEtec(etec.turmaId, a)))}
+                />
+              )}
 
               <p className="text-xs text-muted-foreground">
                 O telefone de contato é o do responsável — o aluno é identificado pelo R.A.

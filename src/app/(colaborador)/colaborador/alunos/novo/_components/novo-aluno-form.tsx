@@ -15,6 +15,8 @@ import {
   Package, UserX, ClipboardList, CheckCircle2, Loader2, Mail, Hash,
 } from "lucide-react"
 import { GRADES } from "@/lib/constants/grades"
+import { ETEC_TAG, ETEC_TURMAS, anoEtecPadrao } from "@/lib/constants/student-tags"
+import { EtecTurmaField } from "@/components/shared/etec-field"
 
 interface Teacher { id: string; name: string }
 interface Subject { id: string; name: string }
@@ -36,6 +38,8 @@ export function NovoAlunoForm({
 }) {
   const [studentName,    setStudentName]    = useState("")
   const [grade,          setGrade]          = useState("")
+  const [etecTurma,      setEtecTurma]      = useState("")
+  const [etecAno,        setEtecAno]        = useState(anoEtecPadrao)
   const [inactive,       setInactive]       = useState(false)
   const [packageLessons,   setPackageLessons]   = useState("")
   const [packageRemaining, setPackageRemaining] = useState("")
@@ -122,6 +126,8 @@ export function NovoAlunoForm({
                 <Input id="school" name="school" placeholder="Ex: Colégio São Paulo" />
               </div>
             </div>
+
+            {grade === ETEC_TAG && <EtecTurmaField value={etecTurma} onChange={setEtecTurma} ano={etecAno} onAnoChange={setEtecAno} />}
 
             <div className="flex items-start gap-3 rounded-lg border border-border bg-muted/40 px-4 py-3">
               <Hash className="w-4 h-4 text-primary shrink-0 mt-0.5" />
@@ -404,6 +410,12 @@ export function NovoAlunoForm({
               {/* Série */}
               {grade && (
                 <div className="text-xs text-muted-foreground pl-6">{grade}</div>
+              )}
+
+              {grade === ETEC_TAG && (
+                <div className="text-xs font-medium text-primary pl-6">
+                  {ETEC_TURMAS.find(t => t.id === etecTurma)?.label ?? "Turma a definir"} · {etecAno}
+                </div>
               )}
 
               {/* Status */}

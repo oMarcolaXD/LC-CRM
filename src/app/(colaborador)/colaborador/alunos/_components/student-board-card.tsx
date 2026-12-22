@@ -8,6 +8,7 @@ import { ptBR }      from "date-fns/locale"
 import { MessageCircle, CalendarDays, UserRound } from "lucide-react"
 import type { Prisma } from "@prisma/client"
 import { descreverGrade } from "@/lib/course"
+import { ETEC_TAG, etiquetaEtec } from "@/lib/constants/student-tags"
 
 export type StudentRow = Prisma.StudentGetPayload<{
   include: {
@@ -157,6 +158,9 @@ export function StudentBoardCard({ student, column, detailBasePath }: StudentBoa
             <span className={`text-[10px] font-medium px-1.5 py-0.5 rounded-full whitespace-nowrap ${status.cls}`}>
               {status.label}
             </span>
+            {student.grade === ETEC_TAG && (
+              <span className="text-[10px] font-medium px-1.5 py-0.5 rounded-full bg-primary/10 text-primary border border-primary/30">{etiquetaEtec(student.tags)}</span>
+            )}
             {isInactive && (
               <span className="text-[10px] font-medium px-1.5 py-0.5 rounded-full bg-gray-100 text-gray-600 border border-gray-300 dark:bg-gray-800 dark:text-gray-400 dark:border-gray-700">
                 Ex-aluno

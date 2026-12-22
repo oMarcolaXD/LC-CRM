@@ -1,6 +1,6 @@
 "use client"
 
-import { useState } from "react"
+import { useEffect, useState } from "react"
 import { Printer, Copy, FileText, Users, User, Check, MessageSquare } from "lucide-react"
 import {
   Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter,
@@ -11,6 +11,10 @@ import type { LessonSlot, TeacherCol } from "@/app/(colaborador)/colaborador/age
 import { format, parseISO, isToday, isTomorrow } from "date-fns"
 import { ptBR } from "date-fns/locale"
 import { somaAulas, fmtAulas, labelAulas } from "@/lib/lessons"
+import { buscarAlunosEtecAction, type AlunoEtec } from "@/lib/actions/etec"
+import { aulaEtec } from "@/lib/constants/student-tags"
+import { aulaEtecDoAluno } from "@/lib/etec"
+import { mensagemDeErro } from "@/lib/error-message"
 
 interface ExportAgendaDialogProps {
   open: boolean
@@ -82,7 +86,7 @@ function getWeekdayPrep(weekdayStr: string): string {
 export function generateStudentWhatsappText(
   studentName: string,
   studentLessons: LessonSlot[],
-  teachers: TeacherCol[],
+  teachers: Pick<TeacherCol, "id" | "name">[],
   dateStr: string
 ): string {
   const parsedDate = parseISO(dateStr)
@@ -183,8 +187,11 @@ export function generateTeacherWhatsappText(
     const startTime = l.time
     const endTime = calculateEndTime(startTime, l.duration)
 
+    const etec = aulaEtec(l)
     let formatTag = ""
-    if (l.lessonType === "AULAO") {
+    if (etec) {
+      formatTag = ""
+    } else if (l.lessonType === "AULAO") {
       formatTag = "Aulão"
     } else if (l.isGroupLesson || l.lessonType === "GROUP") {
       formatTag = l.groupSize === 2 ? "Em Dupla" : "Em Grupo"
@@ -200,16 +207,18 @@ export function generateTeacherWhatsappText(
     }
 
     let studentDisplayName = l.studentName || (l.lessonType === "COMPROMISSO" ? (l.title ?? "Compromisso") : "Aluno")
-    if (l.isGroupLesson && l.groupMates && l.groupMates.length > 0) {
+    if (etec) {
+      studentDisplayName = etec.titulo
+    } else if (l.isGroupLesson && l.groupMates && l.groupMates.length > 0) {
       studentDisplayName = `${studentDisplayName} e ${l.groupMates.join(", ")}`
     } else if (l.lessonType === "AULAO") {
       studentDisplayName = `${l.title ?? "Aulão"} (${l.groupSize ?? l.capacity ?? "Turma"} alunos)`
     }
 
-    const subjectTitle = l.lessonType === "AULAO" && l.title ? l.title : l.subjectName
+    const subjectTitle = l.lessonType === "AULAO" && l.title && !etec ? l.title : l.subjectName
 
     return [
-      `*Aluno:* ${studentDisplayName}.`,
+      `*${etec ? "Turma" : "Aluno"}:* ${studentDisplayName}.`,
       `*Horário:* das ${startTime} às ${endTime}.`,
       `*Matéria:* ${subjectTitle}${modStr}.`,
     ].join("\n")
@@ -234,7 +243,7 @@ export function generateGeneralWhatsappText(
   for (const l of sortedAll) {
     const tName = teachers.find(t => t.id === l.teacherId)?.name ?? "Prof."
     const mod = l.modality === "ONLINE" ? "Online" : "Presencial"
-    const sName = l.studentName || (l.lessonType === "COMPROMISSO" ? (l.title ?? "Compromisso") : "Aluno")
+    const sName = aulaEtec(l)?.titulo ?? (l.studentName || (l.lessonType === "COMPROMISSO" ? (l.title ?? "Compromisso") : "Aluno"))
     text += `• *${l.time}* | ${sName} — ${l.subjectName} (${tName} · ${mod})\n`
   }
 
@@ -261,6 +270,38 @@ export function ExportAgendaDialog({
   // Filtra apenas aulas ativas (exclui canceladas por padrão)
   const activeLessons = lessons.filter(l => l.status !== "CANCELLED")
 
+  // Cursinho ETEC presencial: a aula está na agenda sem alunos vinculados, e quem
+  // vem é a turma marcada no cadastro. A online não gera confirmação para aluno.
+  const aulasEtec      = activeLessons.filter(l => aulaEtec(l))
+  const temPresencial  = aulasEtec.some(l => aulaEtec(l)!.turmaId)
+  const [alunosEtec, setAlunosEtec] = useState<AlunoEtec[] | null>(null)
+
+  useEffect(() => {
+    if (!temPresencial) return
+    let atual = true
+    buscarAlunosEtecAction()
+      .then(r => { if (atual) setAlunosEtec(r) })
+      .catch(e => {
+        if (!atual) return
+        setAlunosEtec([])
+        toast.error(mensagemDeErro(e, "Não foi possível carregar os alunos do cursinho ETEC"))
+      })
+    return () => { atual = false }
+  }, [temPresencial])
+
+  const carregandoEtec = temPresencial && alunosEtec === null
+  const doAnoEtec      = (alunosEtec ?? []).filter(a => a.ano === parseISO(dateStr).getFullYear())
+  const semTurmaEtec   = temPresencial ? doAnoEtec.filter(a => a.turmaId === "") : []
+  const turmaDaAula    = (l: LessonSlot) => {
+    const turmaId = aulaEtec(l)?.turmaId
+    return turmaId ? doAnoEtec.filter(a => a.turmaId === turmaId) : []
+  }
+  // Uma linha por aluno, no formato das particulares: a mensagem sai no mesmo modelo.
+  const linhasDeAluno: LessonSlot[] = [
+    ...activeLessons.filter(l => !aulaEtec(l)),
+    ...aulasEtec.flatMap(l => turmaDaAula(l).map(a => aulaEtecDoAluno(l, a))),
+  ]
+
   // Agrupamento por Professor
   const lessonsByTeacher = teachers.map(t => {
     const tLessons = activeLessons
@@ -275,7 +316,7 @@ export function ExportAgendaDialog({
   // Agrupamento por Responsável: irmãos (mesmo responsável) recebem UMA
   // mensagem só. Sem responsável cadastrado, cada aluno fica na sua.
   const studentMap = new Map<string, { studentName: string; guardianName: string | null; lessons: LessonSlot[] }>()
-  for (const l of activeLessons) {
+  for (const l of linhasDeAluno) {
     const key = l.guardianId ? `resp:${l.guardianId}` : (l.studentId || l.studentName)
     const existing = studentMap.get(key)
     if (existing) {
@@ -350,7 +391,7 @@ export function ExportAgendaDialog({
               ${group.lessons.map(l => `
                 <tr>
                   <td class="font-bold">${l.time}</td>
-                  <td>${l.studentName || (l.lessonType === "COMPROMISSO" ? (l.title ?? "Compromisso") : "Aluno")}</td>
+                  <td>${aulaEtec(l)?.titulo ?? (l.studentName || (l.lessonType === "COMPROMISSO" ? (l.title ?? "Compromisso") : "Aluno"))}</td>
                   <td>${l.guardianName ?? "—"}</td>
                   <td>${l.subjectName}</td>
                   <td><span class="badge ${l.modality === "ONLINE" ? "badge-blue" : "badge-orange"}">${l.modality === "ONLINE" ? "Online" : "Presencial"}</span></td>
@@ -404,7 +445,7 @@ export function ExportAgendaDialog({
 
       const paginasAulao = auloes.map((l, idx) => {
         const tName  = teachers.find(t => t.id === l.teacherId)?.name ?? "Prof."
-        const nomes  = [l.studentName, ...(l.groupMates ?? [])].filter(Boolean)
+        const nomes  = aulaEtec(l) ? turmaDaAula(l).map(a => a.nome) : [l.studentName, ...(l.groupMates ?? [])].filter(Boolean)
         const total  = Math.max(linhas, nomes.length)
         const rows   = Array.from({ length: total }, (_, i) => `
           <tr>
@@ -416,7 +457,7 @@ export function ExportAgendaDialog({
         const quebra = idx === 0 && sortedAll.length === 0 ? " sem-quebra" : ""
         return `
         <div class="pagina-aulao${quebra}">
-          <h3 class="section-title">🎤 ${/^\s*aul[aã]o/i.test(l.title ?? "") ? "" : "Aulão — "}${escapeHtml(l.title ?? l.subjectName)}</h3>
+          <h3 class="section-title">🎤 ${aulaEtec(l) || /^\s*aul[aã]o/i.test(l.title ?? "") ? "" : "Aulão — "}${escapeHtml(l.title ?? l.subjectName)}</h3>
           <div class="aulao-info">
             <span><strong>Horário:</strong> ${l.time}</span>
             <span><strong>Professor:</strong> ${escapeHtml(tName)}</span>
@@ -726,7 +767,9 @@ export function ExportAgendaDialog({
 
             <div className="rounded-lg border border-border bg-card p-3 max-h-72 overflow-y-auto text-xs space-y-3">
               {groupBy === "student" ? (
-                lessonsByStudent.length === 0 ? (
+                carregandoEtec ? (
+                  <p className="text-muted-foreground text-center py-4">Carregando a turma do ETEC…</p>
+                ) : lessonsByStudent.length === 0 ? (
                   <p className="text-muted-foreground text-center py-4">Nenhuma aula agendada para alunos neste dia.</p>
                 ) : (
                   lessonsByStudent.map(g => {
@@ -842,6 +885,12 @@ export function ExportAgendaDialog({
                 )
               )}
             </div>
+
+            {groupBy === "student" && semTurmaEtec.length > 0 && (
+              <p className="text-xs text-muted-foreground">
+                Alunos ETEC sem turma definida, fora da lista: <span className="font-medium text-foreground">{listaDeNomes(semTurmaEtec.map(a => a.nome))}</span>. Marque a turma no Editar da ficha.
+              </p>
+            )}
           </div>
         </div>
 
@@ -867,6 +916,7 @@ export function ExportAgendaDialog({
             type="button"
             variant="outline"
             onClick={handleCopyAllFooter}
+            disabled={carregandoEtec}
             className="w-full sm:w-auto gap-1.5 text-emerald-700 border-emerald-300 hover:bg-emerald-50 dark:text-emerald-400 dark:border-emerald-800"
           >
             {copiedKey === "footer-all" ? <Check className="w-3.5 h-3.5" /> : <Copy className="w-3.5 h-3.5" />}
@@ -876,6 +926,7 @@ export function ExportAgendaDialog({
           <Button
             type="button"
             onClick={handlePrintPDF}
+            disabled={carregandoEtec}
             className="w-full sm:w-auto gap-1.5 bg-primary text-white hover:bg-primary/90"
           >
             <Printer className="w-3.5 h-3.5" />

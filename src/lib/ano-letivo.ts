@@ -1,5 +1,5 @@
 // Virada do ano letivo: qual série vem depois de qual.
-// Só as séries escolares avançam. Vestibular, ENEM, Concurso e Superior não mudam.
+// Só as séries escolares avançam. Vestibular, ENEM, ETEC, Concurso e Superior não mudam.
 
 import type { EducationLevel } from "@prisma/client"
 

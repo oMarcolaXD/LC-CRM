@@ -5,7 +5,7 @@
 export const GRADE_GROUPS = [
   { label: "Ensino Fundamental", grades: ["6º EF", "7º EF", "8º EF", "9º EF"] },
   { label: "Ensino Médio",       grades: ["1º EM", "2º EM", "3º EM"]          },
-  { label: "Superior & Outros",  grades: ["Vestibular", "ENEM", "Concurso", "Superior"] },
+  { label: "Superior & Outros",  grades: ["Vestibular", "ENEM", "ETEC", "Concurso", "Superior"] },
 ] as const
 
 // Lista achatada, na ordem de exibição.

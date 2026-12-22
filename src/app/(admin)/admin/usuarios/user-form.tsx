@@ -14,6 +14,8 @@ import {
 } from "lucide-react"
 import { cn } from "@/lib/utils"
 import { GRADE_GROUPS, ADULT_GRADES, DEFAULT_GRADE } from "@/lib/constants/grades"
+import { ETEC_TAG, anoEtecPadrao } from "@/lib/constants/student-tags"
+import { EtecTurmaField } from "@/components/shared/etec-field"
 import type { Role, TeacherMode } from "@prisma/client"
 
 // ─── Constants ────────────────────────────────────────────────────────────────
@@ -108,6 +110,8 @@ export function UserForm({
 }: UserFormProps) {
   const ROLES = canCreateAdmin ? ALL_ROLES : ALL_ROLES.filter((r) => r.value !== "ADMIN")
 
+  const [etecTurma,    setEtecTurma]    = useState("")
+  const [etecAno,      setEtecAno]      = useState(anoEtecPadrao)
   const [role,         setRole]         = useState<string>(defaultValues?.role ?? "STUDENT")
   const [grade,        setGrade]        = useState<string>(defaultValues?.grade ?? DEFAULT_GRADE)
   const [teachingMode, setTeachingMode] = useState<string>(defaultValues?.teachingMode ?? "HYBRID")
@@ -310,6 +314,9 @@ export function UserForm({
               ))}
             </div>
           </div>
+
+          {/* Turma do ETEC — na edição, fica na ficha do aluno */}
+          {!isEdit && grade === ETEC_TAG && <EtecTurmaField value={etecTurma} onChange={setEtecTurma} ano={etecAno} onAnoChange={setEtecAno} />}
 
           {/* Escola */}
           <div className="space-y-1.5">

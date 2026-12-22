@@ -19,6 +19,7 @@ import { randomUUID }        from "crypto"
 import { calcFee, type FeeRate } from "@/lib/fees"
 import { comResultado, type ActionResult } from "@/lib/action-result"
 import { normalizeGrade } from "@/lib/constants/grades"
+import { tagsEtecDoFormulario } from "@/lib/constants/student-tags"
 import { gerarRA }        from "@/lib/ra"
 import { temMetodo }      from "@/lib/payments"
 import { mapLimit, SEND_CONCURRENCY } from "@/lib/concurrency"
@@ -194,6 +195,7 @@ export async function createStudentWithGuardianAction(formData: FormData) {
         school,
         guardianId,
         notes:     inactiveNote,
+        tags:      tagsEtecDoFormulario(formData),
       },
     })
     createdStudentId = student.id

@@ -12,10 +12,13 @@ import { toast }   from "sonner"
 import {
   Users, Loader2, MapPin, Wifi, Building2, Home, X, BookOpen,
 } from "lucide-react"
-import { format } from "date-fns"
+import { format, parseISO } from "date-fns"
 import { mensagemDeErro } from "@/lib/error-message"
 import { ouFalhe } from "@/lib/action-result"
+import { ETEC_AULAS } from "@/lib/constants/student-tags"
 import { TeacherSubjectPicker } from "@/components/shared/teacher-subject-picker"
+
+const DIAS_DA_SEMANA = ["Dom", "Seg", "Ter", "Qua", "Qui", "Sex", "Sáb"]
 
 interface StudentOption { id: string; name: string }
 interface TeacherOption {
@@ -47,11 +50,13 @@ interface Props {
   defaultDate?:      string
   defaultTeacherId?: string
   defaultTime?:      string
+  /** Aula do cursinho ETEC: escolhe a turma em vez de título, alunos e valor. */
+  etec?:       boolean
   /** Chamado logo após a criação, com os dados do aulão-base (para inserção otimista no grid). */
   onCreated?:  (aulao: AulaoCreatedPayload) => void
 }
 
-export function CreateAulaoDialog({ open, onClose, students, teachers, defaultDate, defaultTeacherId, defaultTime, onCreated }: Props) {
+export function CreateAulaoDialog({ open, onClose, students, teachers, defaultDate, defaultTeacherId, defaultTime, etec = false, onCreated }: Props) {
   const router = useRouter()
   const today = defaultDate ?? format(new Date(), "yyyy-MM-dd")
 
@@ -69,6 +74,8 @@ export function CreateAulaoDialog({ open, onClose, students, teachers, defaultDa
   const [pricePerStudent,  setPricePerStudent]  = useState("")
   const [recurrence,       setRecurrence]       = useState<"" | "WEEKLY" | "BIWEEKLY" | "MONTHLY">("")
   const [recurrenceEndsAt, setRecurrenceEndsAt] = useState("")
+  // Dias da repetição semanal do ETEC (0 = domingo); a turma já traz os dela
+  const [weekdays,         setWeekdays]         = useState<number[]>([])
   const [pending, start]   = useTransition()
 
   const teacher        = teachers.find(t => t.id === teacherId)
@@ -88,7 +95,7 @@ export function CreateAulaoDialog({ open, onClose, students, teachers, defaultDa
   function handlePickerChange(next: { teacherId: string; subjectId: string }) {
     setTeacherId(next.teacherId)
     setSubjectId(next.subjectId)
-    if (teachers.find(t => t.id === next.teacherId)?.teachingMode === "ONLINE_ONLY") {
+    if (teachers.find(t => t.id === next.teacherId)?.teachingMode === "ONLINE_ONLY" && !etec) {
       setModality("ONLINE")
     }
   }
@@ -108,11 +115,14 @@ export function CreateAulaoDialog({ open, onClose, students, teachers, defaultDa
     setPricePerStudent("")
     setRecurrence("")
     setRecurrenceEndsAt("")
+    setWeekdays([])
     onClose()
   }
 
+  const variosDias = etec && recurrence === "WEEKLY"
+
   function submit() {
-    if (!title.trim()) { toast.error("Informe um título para o aulão"); return }
+    if (!title.trim()) { toast.error(etec ? "Escolha a turma do ETEC" : "Informe um título para o aulão"); return }
     if (!teacherId || !subjectId) { toast.error("Selecione professor e matéria"); return }
     if (!isFree) {
       const price = parseFloat(pricePerStudent.replace(",", "."))
@@ -120,6 +130,8 @@ export function CreateAulaoDialog({ open, onClose, students, teachers, defaultDa
     }
     if (recurrence && !recurrenceEndsAt) { toast.error("Informe a data final da recorrência"); return }
     if (recurrence && recurrenceEndsAt <= date) { toast.error("A data final deve ser posterior à data do aulão"); return }
+
+    if (variosDias && weekdays.length === 0) { toast.error("Escolha os dias da semana"); return }
 
     start(async () => {
       try {
@@ -136,11 +148,15 @@ export function CreateAulaoDialog({ open, onClose, students, teachers, defaultDa
           pricePerStudent: isFree ? undefined : parseFloat(pricePerStudent.replace(",", ".")),
           studentIds:      selectedStudentIds,
           teacherOnsite:   modality === "ONLINE" ? teacherOnsite : undefined,
-          recurrence:      recurrence ? { rule: recurrence, endsAt: recurrenceEndsAt } : undefined,
+          recurrence:      recurrence
+            ? { rule: recurrence, endsAt: recurrenceEndsAt, weekdays: variosDias ? weekdays : undefined }
+            : undefined,
         }))
-        toast.success("Aulão criado com sucesso")
+        toast.success(!etec ? "Aulão criado com sucesso"
+          : result.total > 1 ? `${result.total} aulas do ETEC criadas` : "Aula do ETEC criada")
         router.refresh()
-        if (result?.id) {
+        // Se a data inicial não é um dos dias da série, não há aula nela para mostrar
+        if (result?.id && (!variosDias || weekdays.includes(parseISO(date).getDay()))) {
           onCreated?.({
             id:         result.id,
             teacherId,
@@ -168,13 +184,44 @@ export function CreateAulaoDialog({ open, onClose, students, teachers, defaultDa
         <DialogHeader>
           <DialogTitle className="flex items-center gap-2">
             <BookOpen className="w-4 h-4 text-violet-600" />
-            Criar Aulão
+            {etec ? "Nova aula ETEC" : "Criar Aulão"}
           </DialogTitle>
         </DialogHeader>
 
         <div className="space-y-4">
+          {/* Turma do ETEC */}
+          {etec && (
+            <div>
+              <p className="text-xs font-medium">Turma <span className="text-destructive">*</span></p>
+              <div className="mt-1 grid grid-cols-3 gap-1.5">
+                {ETEC_AULAS.map(a => (
+                  <button
+                    key={a.titulo}
+                    type="button"
+                    aria-pressed={title === a.titulo}
+                    onClick={() => {
+                      setTitle(a.titulo)
+                      setModality(a.turmaId ? "PRESENCIAL" : "ONLINE")
+                      setWeekdays(a.dias.length > 0 ? a.dias : date ? [parseISO(date).getDay()] : [])
+                    }}
+                    className={`rounded-lg border px-2 py-2 text-sm font-medium transition-colors ${
+                      title === a.titulo
+                        ? "bg-violet-600 text-white border-violet-600"
+                        : "bg-background text-muted-foreground border-input hover:bg-muted/50"
+                    }`}
+                  >
+                    {a.botao}
+                  </button>
+                ))}
+              </div>
+              <p className="mt-1.5 text-xs text-muted-foreground">
+                Presencial: a turma toda e o professor aparecem no Exportar Agenda. Online: só o professor.
+              </p>
+            </div>
+          )}
+
           {/* Título */}
-          <div>
+          {!etec && <div>
             <label className="text-xs font-medium">
               Título <span className="text-destructive">*</span>
             </label>
@@ -185,7 +232,7 @@ export function CreateAulaoDialog({ open, onClose, students, teachers, defaultDa
               onChange={e => setTitle(e.target.value)}
               className="mt-1 w-full rounded-lg border border-input bg-background px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-primary/30"
             />
-          </div>
+          </div>}
 
           {/* Matéria + professor, filtrando um pelo outro */}
           <TeacherSubjectPicker
@@ -236,6 +283,36 @@ export function CreateAulaoDialog({ open, onClose, students, teachers, defaultDa
             </div>
           </div>
 
+          {/* Dias da semana da repetição */}
+          {variosDias && (
+            <div>
+              <p className="text-xs font-medium">Repetir em <span className="text-destructive">*</span></p>
+              <div className="mt-1 grid grid-cols-7 gap-1.5">
+                {DIAS_DA_SEMANA.map((dia, i) => {
+                  const marcado = weekdays.includes(i)
+                  return (
+                    <button
+                      key={dia}
+                      type="button"
+                      aria-pressed={marcado}
+                      onClick={() => setWeekdays(prev => marcado ? prev.filter(d => d !== i) : [...prev, i])}
+                      className={`rounded-lg border py-1.5 text-xs font-medium transition-colors ${
+                        marcado
+                          ? "bg-violet-600 text-white border-violet-600"
+                          : "bg-background text-muted-foreground border-input hover:bg-muted/50"
+                      }`}
+                    >
+                      {dia}
+                    </button>
+                  )
+                })}
+              </div>
+              <p className="mt-1.5 text-xs text-muted-foreground">
+                Mesmo professor, matéria e horário em todos os dias marcados.
+              </p>
+            </div>
+          )}
+
           {/* Data final da recorrência */}
           {recurrence && (
             <div>
@@ -253,7 +330,7 @@ export function CreateAulaoDialog({ open, onClose, students, teachers, defaultDa
           )}
 
           {/* Capacidade */}
-          <div>
+          {!etec && <div>
             <label className="text-xs font-medium">Capacidade máxima (opcional)</label>
             <input
               type="number"
@@ -264,10 +341,10 @@ export function CreateAulaoDialog({ open, onClose, students, teachers, defaultDa
               onChange={e => setCapacity(e.target.value)}
               className="mt-1 w-full rounded-lg border border-input bg-background px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-primary/30"
             />
-          </div>
+          </div>}
 
-          {/* Modalidade */}
-          <div>
+          {/* Modalidade — no ETEC, vem da turma escolhida */}
+          {!etec && <div>
             <label className="text-xs font-medium">Modalidade</label>
             {isOnlineOnly ? (
               <div className="mt-1 flex items-center gap-1.5 px-3 py-2 rounded-lg bg-blue-50 border border-blue-200 text-sm text-blue-700">
@@ -289,7 +366,7 @@ export function CreateAulaoDialog({ open, onClose, students, teachers, defaultDa
                 </button>
               </div>
             )}
-          </div>
+          </div>}
 
           {/* Localização do professor */}
           {showLocToggle && (
@@ -313,7 +390,7 @@ export function CreateAulaoDialog({ open, onClose, students, teachers, defaultDa
           )}
 
           {/* Gratuito toggle */}
-          <div className="flex items-center justify-between p-3 rounded-lg border border-input bg-muted/20">
+          {!etec && <div className="flex items-center justify-between p-3 rounded-lg border border-input bg-muted/20">
             <div>
               <p className="text-sm font-medium">Aulão gratuito</p>
               <p className="text-xs text-muted-foreground">Não cobra nenhum pacote ou valor dos alunos</p>
@@ -325,7 +402,7 @@ export function CreateAulaoDialog({ open, onClose, students, teachers, defaultDa
             >
               <span className={`absolute top-0.5 left-0.5 w-5 h-5 rounded-full bg-white shadow transition-transform ${isFree ? "translate-x-4" : ""}`} />
             </button>
-          </div>
+          </div>}
 
           {/* Valor por aluno (se não for gratuito) */}
           {!isFree && (
@@ -345,7 +422,7 @@ export function CreateAulaoDialog({ open, onClose, students, teachers, defaultDa
           )}
 
           {/* Alunos (opcional) */}
-          <div>
+          {!etec && <div>
             <label className="text-xs font-medium">
               Alunos (opcional)
               <span className="text-muted-foreground ml-1">
@@ -384,7 +461,7 @@ export function CreateAulaoDialog({ open, onClose, students, teachers, defaultDa
                 )
               })}
             </div>
-          </div>
+          </div>}
         </div>
 
         <DialogFooter className="mt-2">
@@ -392,7 +469,7 @@ export function CreateAulaoDialog({ open, onClose, students, teachers, defaultDa
           <Button onClick={submit} disabled={pending} className="bg-violet-600 hover:bg-violet-700 text-white">
             {pending
               ? <><Loader2 className="w-4 h-4 mr-2 animate-spin" /> Criando...</>
-              : <><Users className="w-4 h-4 mr-2" /> Criar Aulão</>
+              : <><Users className="w-4 h-4 mr-2" /> {etec ? "Criar aula" : "Criar Aulão"}</>
             }
           </Button>
         </DialogFooter>

@@ -74,7 +74,7 @@ export function ViradaForm({ deAno, grupos }: { deAno: number; grupos: GrupoSeri
     <div className="space-y-5">
       <div className="rounded-lg border bg-muted/40 px-4 py-3 text-sm space-y-1">
         <p>Todos os alunos ativos do 6º EF ao 3º EM avançam uma série. Quem está no <strong>3º EM</strong> vai para a aba <strong>Formados</strong>, onde vocês decidem com cada família.</p>
-        <p className="text-muted-foreground">Todos já vêm marcados. Algum aluno repetiu? Busque pelo nome (ou abra a série) e <strong>desmarque</strong> ele. Vestibular, ENEM, Concurso e Superior não mudam.</p>
+        <p className="text-muted-foreground">Todos já vêm marcados. Algum aluno repetiu? Busque pelo nome (ou abra a série) e <strong>desmarque</strong> ele. Vestibular, ENEM, ETEC, Concurso e Superior não mudam.</p>
       </div>
 
       <div className="relative max-w-sm">

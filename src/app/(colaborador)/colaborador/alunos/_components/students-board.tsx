@@ -1,6 +1,6 @@
 "use client"
 
-import { useState, useMemo }           from "react"
+import { useEffect, useState, useMemo } from "react"
 import Link                            from "next/link"
 import { useSearchParams }             from "next/navigation"
 import { format }                      from "date-fns"
@@ -8,7 +8,7 @@ import { ptBR }                        from "date-fns/locale"
 import {
   GraduationCap, Plus, Upload, LayoutGrid, List,
   Search, MessageCircle, CalendarDays, UserRound,
-  ArrowDownWideNarrow, School as SchoolIcon, Mail,
+  ArrowDownWideNarrow, School as SchoolIcon, Mail, Copy,
 } from "lucide-react"
 import { buttonVariants }              from "@/components/ui/button"
 import { Input }                       from "@/components/ui/input"
@@ -19,6 +19,11 @@ import {
 import { StudentBoardCard }            from "./student-board-card"
 import type { StudentRow, BoardColumn } from "./student-board-card"
 import { descreverGrade }               from "@/lib/course"
+import { ETEC_TAG, ETEC_TURMAS, etiquetaEtec, lerEtec } from "@/lib/constants/student-tags"
+import { buscarProximasAulasEtecAction, type ProximaAulaEtec } from "@/lib/actions/etec"
+import { aulaEtecDoAluno }              from "@/lib/etec"
+import { generateStudentWhatsappText }  from "@/components/shared/export-agenda-dialog"
+import { toast }                        from "sonner"
 
 // Normaliza texto para busca: remove acentos e caixa (ex.: "José" → "jose")
 const norm = (s: string) => s.normalize("NFD").replace(/\p{Diacritic}/gu, "").toLowerCase()
@@ -104,7 +109,9 @@ function classify(student: StudentRow): BoardColumn {
 
 // ── List-view row ─────────────────────────────────────────────────────────────
 
-function ListRow({ student, detailBasePath }: { student: StudentRow; detailBasePath: string }) {
+function ListRow({ student, detailBasePath, proximaEtec }: {
+  student: StudentRow; detailBasePath: string; proximaEtec?: ProximaAulaEtec
+}) {
   const displayName  = student.name?.trim() || student.user?.name?.trim() || "Aluno"
   const pkg          = student.packages[0] ?? null
   const remaining    = Number(pkg?.remainingLessons ?? 0)
@@ -118,6 +125,18 @@ function ListRow({ student, detailBasePath }: { student: StudentRow; detailBaseP
   const detailHref    = `${detailBasePath}/${student.id}`
 
   const turma = student.enrollments?.[0]?.course ?? null
+
+  async function copiarMensagemEtec(p: ProximaAulaEtec) {
+    const aulas = p.aulas.map(l => aulaEtecDoAluno(l, {
+      id: student.id, nome: displayName, guardianId: student.guardianId, responsavel: guardianUser?.name ?? null,
+    }))
+    try {
+      await navigator.clipboard.writeText(generateStudentWhatsappText(displayName, aulas, p.teachers, p.dia))
+      toast.success(`Mensagem para ${displayName} copiada!`)
+    } catch {
+      toast.error("Não foi possível copiar a mensagem")
+    }
+  }
 
   const badgeCls = turma ? "bg-violet-100 text-violet-700"
     : remaining === 0 || pkg?.status === "EXHAUSTED"
@@ -147,6 +166,9 @@ function ListRow({ student, detailBasePath }: { student: StudentRow; detailBaseP
               {student.ra}
             </span>
             <span className={`text-xs font-medium px-2 py-0.5 rounded-full ${badgeCls}`}>{badgeLabel}</span>
+            {student.grade === ETEC_TAG && (
+              <span className="text-xs font-medium px-2 py-0.5 rounded-full bg-primary/10 text-primary border border-primary/30">{etiquetaEtec(student.tags)}</span>
+            )}
           </div>
 
           {turma && (
@@ -205,6 +227,16 @@ function ListRow({ student, detailBasePath }: { student: StudentRow; detailBaseP
       </div>
 
       <div className="relative z-10 flex items-center gap-2 shrink-0 flex-wrap justify-end">
+        {proximaEtec && (
+          <button
+            type="button"
+            onClick={() => copiarMensagemEtec(proximaEtec)}
+            className={buttonVariants({ variant: "outline", size: "sm" }) + " h-8 text-xs px-2"}
+          >
+            <Copy className="w-3 h-3 mr-1" />
+            Copiar msg {proximaEtec.dia.slice(8)}/{proximaEtec.dia.slice(5, 7)}
+          </button>
+        )}
         {waPhone && (
           <a
             href={`https://wa.me/55${waPhone}`}
@@ -251,10 +283,42 @@ export function StudentsBoard({
   const [sortBy,      setSortBy]      = useState<SortOption>("nome")
   const [visao,       setVisao]       = useState<"quadro" | "lista">("quadro")
 
+  // Filtro por turma do cursinho, que só aparece com a série "ETEC" escolhida
+  const vendoEtec = gradeFilter === ETEC_TAG
+  const [turmaEtec,     setTurmaEtec]     = useState("todas")
+  const [anoEtec,       setAnoEtec]       = useState("todos")
+  const [proximasEtec,  setProximasEtec]  = useState<ProximaAulaEtec[] | null>(null)
+
+  useEffect(() => {
+    if (!vendoEtec) return
+    let atual = true
+    buscarProximasAulasEtecAction()
+      .then(r => { if (atual) setProximasEtec(r) })
+      .catch(() => { if (atual) toast.error("Não foi possível carregar as próximas aulas do ETEC") })
+    return () => { atual = false }
+  }, [vendoEtec])
+
+  const todosEtec  = vendoEtec ? students.filter(s => s.grade === ETEC_TAG) : []
+  const anosEtec   = [...new Set(todosEtec.map(s => lerEtec(s.tags).ano).filter(a => a !== null))].sort((a, b) => b - a)
+  const alunosEtec = todosEtec.filter(s => anoEtec === "todos" || String(lerEtec(s.tags).ano) === anoEtec)
+  const opcoesEtec = [
+    { id: "todas", label: "Todas", n: alunosEtec.length },
+    ...ETEC_TURMAS.map(t => ({
+      id: t.id as string, label: `${t.turma} (${t.label.toLowerCase()})`,
+      n: alunosEtec.filter(s => lerEtec(s.tags).turmaId === t.id).length,
+    })),
+    { id: "", label: "Sem turma", n: alunosEtec.filter(s => !lerEtec(s.tags).turmaId).length },
+  ]
+
   const filtered = useMemo(() => {
     const q = norm(search.trim())
     return students.filter(s => {
       if (gradeFilter !== "todos" && s.grade !== gradeFilter) return false
+      if (gradeFilter === ETEC_TAG) {
+        const etec = lerEtec(s.tags)
+        if (turmaEtec !== "todas" && etec.turmaId !== turmaEtec) return false
+        if (anoEtec !== "todos" && String(etec.ano) !== anoEtec) return false
+      }
       if (q) {
         const matchName     = norm(s.name?.trim() || s.user?.name || "").includes(q)
         const matchGuardian = s.guardian?.user.name ? norm(s.guardian.user.name).includes(q) : false
@@ -264,7 +328,7 @@ export function StudentsBoard({
       }
       return true
     })
-  }, [students, gradeFilter, search])
+  }, [students, gradeFilter, turmaEtec, anoEtec, search])
 
   const sorted = useMemo(() => {
     const nameOf   = (s: StudentRow) => (s.name?.trim() || s.user?.name || "").toLowerCase()
@@ -307,7 +371,13 @@ export function StudentsBoard({
           />
         </div>
 
-        <Select value={gradeFilter} onValueChange={(v) => setGradeFilter(v ?? "todos")}>
+        <Select value={gradeFilter} onValueChange={(v) => {
+          setGradeFilter(v ?? "todos")
+          setTurmaEtec("todas")
+          setAnoEtec("todos")
+          // A lista é onde fica o "Copiar msg" de cada aluno
+          if (v === ETEC_TAG) setVisao("lista")
+        }}>
           <SelectTrigger className="w-36 h-9">
             <SelectValue>
               {(v: unknown) => (!v || v === "todos" ? "Todas as séries" : String(v))}
@@ -361,6 +431,38 @@ export function StudentsBoard({
           Novo aluno
         </Link>
       </div>
+
+      {vendoEtec && (
+        <div className="flex flex-wrap items-center gap-2">
+          <select
+            aria-label="Ano do cursinho"
+            value={anoEtec}
+            onChange={e => setAnoEtec(e.target.value)}
+            className="h-8 rounded-full border border-input bg-background px-3 text-xs font-medium focus:outline-none focus:ring-2 focus:ring-ring"
+          >
+            <option value="todos">Todos os anos</option>
+            {anosEtec.map(a => <option key={a} value={a}>{a}</option>)}
+          </select>
+          {opcoesEtec.map(o => (
+            <button
+              key={o.id}
+              type="button"
+              aria-pressed={turmaEtec === o.id}
+              onClick={() => setTurmaEtec(o.id)}
+              className={`rounded-full border px-3 py-1.5 text-xs font-medium transition-colors ${
+                turmaEtec === o.id ? "border-primary bg-primary/10 text-primary" : "border-border text-muted-foreground hover:bg-accent"
+              }`}
+            >
+              {o.label} · {o.n}
+            </button>
+          ))}
+          {proximasEtec?.length === 0 && (
+            <p className="text-xs text-muted-foreground">
+              Nenhuma aula ETEC presencial na agenda. Lance em Agenda → Aula ETEC para copiar as mensagens daqui.
+            </p>
+          )}
+        </div>
+      )}
 
       {/* Board view */}
       {visao === "quadro" && (
@@ -425,7 +527,15 @@ export function StudentsBoard({
             </div>
           ) : (
             sorted.map(s => (
-              <ListRow key={s.id} student={s} detailBasePath={detailBasePath} />
+              <ListRow
+                key={s.id}
+                student={s}
+                detailBasePath={detailBasePath}
+                proximaEtec={vendoEtec ? proximasEtec?.find(p => {
+                  const etec = lerEtec(s.tags)
+                  return p.turmaId === etec.turmaId && p.dia.startsWith(`${etec.ano}-`)
+                }) : undefined}
+              />
             ))
           )}
         </div>

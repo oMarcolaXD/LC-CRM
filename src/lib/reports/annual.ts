@@ -176,7 +176,7 @@ export async function getResumoAnual(ano: number, ate?: Date): Promise<ResumoAnu
   }
 }
 
-const ORDEM = ["6º EF", "7º EF", "8º EF", "9º EF", "1º EM", "2º EM", "3º EM", "Vestibular", "ENEM", "Concurso", "Superior"]
+const ORDEM = ["6º EF", "7º EF", "8º EF", "9º EF", "1º EM", "2º EM", "3º EM", "Vestibular", "ENEM", "ETEC", "Concurso", "Superior"]
 function ordemSerie(g: string) {
   const i = ORDEM.indexOf(g)
   return i === -1 ? ORDEM.length : i

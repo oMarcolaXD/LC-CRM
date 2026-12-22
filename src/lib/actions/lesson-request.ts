@@ -30,10 +30,10 @@ import {
 } from "@/lib/recurrence"
 import { comResultado, type ActionResult } from "@/lib/action-result"
 import { mensagemDeErro }       from "@/lib/error-message"
-import { addWeeks, addMonths, parseISO, isAfter } from "date-fns"
+import { addDays, addWeeks, addMonths, isAfter } from "date-fns"
 import { format }              from "date-fns"
 import { ptBR }                from "date-fns/locale"
-import { parseBrazilDateTime, formatBR } from "@/lib/datetime"
+import { parseBrazilDateTime, formatBR, toBrazilDate } from "@/lib/datetime"
 import { aulasDe }             from "@/lib/lessons"
 import { operacoesDeDevolucao } from "@/lib/package-refund"
 import {
@@ -1638,12 +1638,13 @@ export interface CreateAulaoInput {
   pricePerStudent?: number
   studentIds?:      string[]
   teacherOnsite?:   boolean
-  recurrence?:      { rule: "WEEKLY" | "BIWEEKLY" | "MONTHLY"; endsAt: string }
+  /** `weekdays` (0 = domingo): na semanal, repete em vários dias da semana de uma vez. */
+  recurrence?:      { rule: "WEEKLY" | "BIWEEKLY" | "MONTHLY"; endsAt: string; weekdays?: number[] }
 }
 
 export async function createAulaoAction(
   data: CreateAulaoInput,
-): Promise<ActionResult<{ id: string | undefined }>> {
+): Promise<ActionResult<{ id: string | undefined; total: number }>> {
   return comResultado(() => criarAulao(data))
 }
 
@@ -1678,17 +1679,26 @@ async function criarAulao(data: CreateAulaoInput) {
   let dates: Date[]
 
   if (data.recurrence) {
-    const { rule, endsAt } = data.recurrence
-    const endsAtDate = parseISO(endsAt)
-    dates = [scheduledAt]
-    let current = scheduledAt
-    for (let i = 0; i < 104; i++) {
-      const next = rule === "WEEKLY"    ? addWeeks(current, 1)
-                 : rule === "BIWEEKLY" ? addWeeks(current, 2)
-                 :                       addMonths(current, 1)
-      if (isAfter(next, endsAtDate)) break
-      dates.push(next)
-      current = next
+    const { rule, endsAt, weekdays } = data.recurrence
+    // Fim do dia: a aula que cai na própria data final entra na série
+    const endsAtDate = parseBrazilDateTime(endsAt, "23:59")
+    if (rule === "WEEKLY" && weekdays?.length) {
+      dates = []
+      for (let d = scheduledAt; !isAfter(d, endsAtDate) && dates.length < 105; d = addDays(d, 1)) {
+        if (weekdays.includes(toBrazilDate(d).getDay())) dates.push(d)
+      }
+      if (dates.length === 0) throw new Error("Nenhum dos dias da semana escolhidos cai nesse período")
+    } else {
+      dates = [scheduledAt]
+      let current = scheduledAt
+      for (let i = 0; i < 104; i++) {
+        const next = rule === "WEEKLY"    ? addWeeks(current, 1)
+                   : rule === "BIWEEKLY" ? addWeeks(current, 2)
+                   :                       addMonths(current, 1)
+        if (isAfter(next, endsAtDate)) break
+        dates.push(next)
+        current = next
+      }
     }
   } else {
     dates = [scheduledAt]
@@ -1751,31 +1761,42 @@ async function criarAulao(data: CreateAulaoInput) {
       const group = await tx.recurrenceGroup.create({
         data: {
           rule:     data.recurrence.rule,
-          startsAt: scheduledAt,
-          endsAt:   parseISO(data.recurrence.endsAt),
+          startsAt: dates[0],
+          endsAt:   parseBrazilDateTime(data.recurrence.endsAt, "23:59"),
         },
       })
       recurrenceGroupId = group.id
     }
 
+    const dadosDaAula = (date: Date) => ({
+      teacherId:         data.teacherId,
+      subjectId:         data.subjectId,
+      scheduledAt:       date,
+      duration,
+      modality:          data.modality,
+      status:            date < new Date() ? "COMPLETED" as const : "SCHEDULED" as const,
+      lessonType:        "AULAO" as const,
+      title:             data.title,
+      capacity:          data.capacity ?? null,
+      teacherOnsite,
+      priceOverride:     data.isFree ? 0 : (data.pricePerStudent ?? 0),
+      recurrenceGroupId: recurrenceGroupId ?? null,
+    })
+
+    // Sem alunos vinculados, a série vai numa inserção só: um ano de aulas duas
+    // vezes por semana não caberia no tempo da transação, uma a uma.
+    if (students.length === 0) {
+      const primeira = await tx.lesson.create({ data: dadosDaAula(dates[0]) })
+      if (dates.length > 1) await tx.lesson.createMany({ data: dates.slice(1).map(dadosDaAula) })
+      return primeira.id
+    }
+
     for (const date of dates) {
       const scheduledAtFmt = format(date, "dd/MM/yyyy 'às' HH:mm", { locale: ptBR })
-      const isPast = date < new Date()
 
       const created = await tx.lesson.create({
         data: {
-          teacherId:         data.teacherId,
-          subjectId:         data.subjectId,
-          scheduledAt:       date,
-          duration,
-          modality:          data.modality,
-          status:            isPast ? "COMPLETED" : "SCHEDULED",
-          lessonType:        "AULAO",
-          title:             data.title,
-          capacity:          data.capacity ?? null,
-          teacherOnsite,
-          priceOverride:     data.isFree ? 0 : (data.pricePerStudent ?? 0),
-          recurrenceGroupId: recurrenceGroupId ?? null,
+          ...dadosDaAula(date),
           participants:      studentIds.length > 0
             ? { create: students.map((s) => ({ studentId: s.id })) }
             : undefined,
@@ -1807,7 +1828,7 @@ async function criarAulao(data: CreateAulaoInput) {
   revalidatePath("/professor/agenda")
   revalidatePath("/colaborador/auloes")
 
-  return { id: baseLessonId }
+  return { id: baseLessonId, total: dates.length }
 }
 
 // ─── Aprovar em lote ─────────────────────────────────────────────────────────

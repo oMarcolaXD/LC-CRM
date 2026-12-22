@@ -8,6 +8,7 @@ import { redirect }         from "next/navigation"
 import bcrypt               from "bcryptjs"
 import { sendWelcomeEmail } from "@/lib/email"
 import { normalizeGrade } from "@/lib/constants/grades"
+import { tagsEtecDoFormulario } from "@/lib/constants/student-tags"
 import { gerarRA }        from "@/lib/ra"
 import type { Role, EducationLevel, TeacherMode } from "@prisma/client"
 import { requireAdmin, requireCollaboratorOrAdmin } from "@/lib/guards"
@@ -134,6 +135,7 @@ export async function createUserAction(
     })
 
     if (role === "STUDENT") {
+      const tags = tagsEtecDoFormulario(formData)
       let resolvedGuardianId: string | undefined
 
       if (guardianMode === "new" && newGuardian_name && newGuardian_name.trim()) {
@@ -159,7 +161,7 @@ export async function createUserAction(
 
       } else if (guardianMode === "self") {
         await tx.student.create({
-          data: { userId: user.id, ra: await gerarRA(tx), name, grade: normalizeGrade(grade) ?? "Não informado", school, educationLevel: educationLevel as EducationLevel | undefined },
+          data: { userId: user.id, ra: await gerarRA(tx), name, grade: normalizeGrade(grade) ?? "Não informado", school, educationLevel: educationLevel as EducationLevel | undefined, tags },
         })
         const selfG = await tx.guardian.create({ data: { userId: user.id, relationship: "Próprio" } })
         await tx.student.update({ where: { userId: user.id }, data: { guardianId: selfG.id } })
@@ -175,6 +177,7 @@ export async function createUserAction(
           school,
           educationLevel: educationLevel as EducationLevel | undefined,
           guardianId:     resolvedGuardianId,
+          tags,
         },
       })
     }
