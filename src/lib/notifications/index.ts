@@ -7,7 +7,7 @@ export type {
   NotificationType, NotificationPayload, DeliveryResult, ChannelOutcome,
 } from "./types"
 export {
-  deliveredChannels, nothingDelivered, countsAsSent, describeDeliveryFailure,
+  deliveredChannels, nothingDelivered, describeDeliveryFailure,
 } from "./types"
 export { getNotificationStatus, type NotificationStatus } from "./status"
 

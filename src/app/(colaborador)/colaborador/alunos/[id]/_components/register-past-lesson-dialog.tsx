@@ -89,7 +89,7 @@ export function RegisterPastLessonDialog({
     const firstTeacher = teachers[0]
     setTeacherId(firstTeacher?.id ?? "")
     setSubjectId(firstTeacher?.subjects[0]?.id ?? "")
-    setDuration("60"); setModality("PRESENCIAL"); setTopics(""); setStatus("COMPLETED")
+    setDuration("1"); setModality("PRESENCIAL"); setTopics(""); setStatus("COMPLETED")
     setPackageId(packages[0]?.id ?? "")
     setIsGroup(false); setPrice1(""); setPaid1(false)
     setGroupEntries([{ studentId: otherStudents[0]?.id ?? "", price: "", paid: false }])
@@ -179,7 +179,7 @@ export function RegisterPastLessonDialog({
           date,
           time,
           modality,
-          duration:       parseInt(duration) || 60,
+          duration:       Math.round((parseFloat(duration.replace(",", ".")) || 1) * 60),
           statusOverride: status,
           topicsCovered:  topics || undefined,
           packageId:      packageId || undefined,

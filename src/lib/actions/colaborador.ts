@@ -10,7 +10,7 @@ import { revalidatePath }    from "next/cache"
 import { redirect }          from "next/navigation"
 import {
   notify, notifyLessonConfirmedToTeacher,
-  deliveredChannels, nothingDelivered, countsAsSent, describeDeliveryFailure,
+  deliveredChannels, nothingDelivered, describeDeliveryFailure,
   type DeliveryResult,
 } from "@/lib/notifications"
 import { sendWelcomeEmail }  from "@/lib/email"
@@ -338,7 +338,7 @@ export async function importStudentsAction(rows: unknown[]): Promise<ImportResul
     }
 
     // Na planilha não dá para perguntar: só barra quando é certeza. Nome igual
-    // sem o mesmo contato entra, e aparece em "Conferir responsáveis".
+    // sem o mesmo contato entra.
     const [igual] = await buscarAlunosExistentes(prisma, { nome, telefones: [telefoneResponsavel], emails: [emailResponsavel] })
     if (igual?.certo) {
       result.errors.push({ row: i + 2, email, reason: `Aluno já existe: ${igual.nome} (R.A. ${igual.ra})` })
@@ -359,7 +359,7 @@ export async function importStudentsAction(rows: unknown[]): Promise<ImportResul
           const gPass  = await bcrypt.hash(`Resp@${Math.random().toString(36).slice(2, 8)}`, 12)
           // Irmãos na mesma planilha (ou já cadastrados): e-mail igual, ou telefone
           // igual com o mesmo primeiro nome, é a mesma pessoa. Telefone igual com
-          // outro nome pode ser o casal: cria, e "Conferir responsáveis" mostra.
+          // outro nome pode ser o casal: cria.
           const primeiro = palavrasDoNome(nomeResponsavel)[0]
           const [mesma] = (await buscarResponsaveisExistentes(tx, { telefone: telefoneResponsavel, email: emailResponsavel }))
             .filter((g) => g.motivo.includes("e-mail") || palavrasDoNome(g.nome)[0] === primeiro)
@@ -863,13 +863,8 @@ export async function markPaymentPaidColaboradorAction(id: string, method?: stri
 // ─── Enviar confirmações em massa (rodada do dia) ─────────────────────────────
 
 /**
- * Envia as mensagens da rodada do dia e fecha o ciclo: as aulas cujo
- * responsável/aluno foi avisado passam de "Agendada" para "Confirmada".
- *
- * Por que o responsável é quem confirma, e não o professor: no modal os itens de
- * professor são agrupados por professor (um item cobre várias aulas), então não
- * há como amarrar a confirmação de professor a uma aula específica. Itens de
- * `pacote` são cobrança de pacote vencido e nunca confirmam nada.
+ * Envia as mensagens da rodada do dia. Não muda o status das aulas: a equipe
+ * avisa e confirma à mão, e o sistema não tem como saber quem foi avisado.
  */
 export async function sendConfirmationsBatchAction(items: {
   key:      string
@@ -878,10 +873,8 @@ export async function sendConfirmationsBatchAction(items: {
   studentId?: string
   tipo:     "responsavel" | "professor" | "pacote"
   mensagem: string
-}[]): Promise<{ sent: number; delivered: number; confirmed: number; problema: string | null }> {
+}[]): Promise<{ sent: number; delivered: number; problema: string | null }> {
   await requireCollaboratorOrAdmin()
-
-  const avisados = new Set<string>()   // "aula:aluno" cujo responsável foi avisado
 
   // Todas as aulas do lote numa consulta só (antes: uma consulta por item).
   const lessons = await prisma.lesson.findMany({
@@ -906,7 +899,7 @@ export async function sendConfirmationsBatchAction(items: {
   // Envios em paralelo, em grupos (antes: um de cada vez). A ordem dos
   // resultados é a dos itens, como no laço original.
   const enviados = await mapLimit(items, SEND_CONCURRENCY, async (item): Promise<DeliveryResult | null> => {
-    // "pacote" (cobrança) também vai para o responsável — só não confirma a aula
+    // "pacote" (cobrança) também vai para o responsável
     const paraProfessor = item.tipo === "professor"
     const lesson = lessonById.get(item.lessonId)
     if (!lesson) return null
@@ -920,7 +913,7 @@ export async function sendConfirmationsBatchAction(items: {
       const userId   = guardian?.userId ?? student?.userId
       if (!userId) return null
 
-      const r = await notify({
+      return notify({
         userId,
         type:    "LESSON_CONFIRMATION_REQUEST",
         title:   "Confirmação de aula",
@@ -932,10 +925,6 @@ export async function sendConfirmationsBatchAction(items: {
           "Horário":  formatBR(lesson.scheduledAt, "HH:mm"),
         },
       })
-      // Só confirma a aula se a mensagem realmente saiu (itens de cobrança de
-      // pacote não confirmam nada, mesmo indo para o responsável).
-      if (item.tipo === "responsavel" && countsAsSent(r)) avisados.add(`${lesson.id}:${participante!.studentId}`)
-      return r
     } else {
       return notify({
         userId:  lesson.teacher.userId,
@@ -953,23 +942,6 @@ export async function sendConfirmationsBatchAction(items: {
   })
   const results = enviados.filter((r): r is DeliveryResult => r !== null)
 
-  // Fecha o ciclo: só aulas ainda agendadas cujo responsável/aluno foi avisado
-  // de fato. O filtro de status evita ressuscitar aula cancelada/realizada.
-  // Dupla e grupo só ficam confirmados quando todos foram avisados: se um envio
-  // falhar, a aula continua na lista para tentar de novo.
-  const toConfirm = lessons
-    .filter((l) => l.participants.length > 0 && l.participants.every((p) => avisados.has(`${l.id}:${p.studentId}`)))
-    .map((l) => l.id)
-
-  let confirmed = 0
-  if (toConfirm.length > 0) {
-    const { count } = await prisma.lesson.updateMany({
-      where: { id: { in: toConfirm }, status: "SCHEDULED" },
-      data:  { status: "CONFIRMED" },
-    })
-    confirmed = count
-  }
-
   const resumo = resumirEnvios(results)
 
   revalidatePath("/colaborador/agenda")
@@ -980,7 +952,6 @@ export async function sendConfirmationsBatchAction(items: {
   return {
     sent:      items.length,
     delivered: resumo.entregues,
-    confirmed,
     problema:  resumo.problema,
   }
 }

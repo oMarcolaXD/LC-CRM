@@ -66,17 +66,6 @@ export function nothingDelivered(r: DeliveryResult): boolean {
 }
 
 /**
- * Vale como "avisado" para fins de fluxo: ou saiu de verdade, ou foi suprimido
- * de propósito em desenvolvimento. Uma falha real (chave errada, número
- * inválido, API fora) NÃO conta — senão a aula seria marcada como confirmada
- * sem que ninguém tivesse sido avisado.
- */
-export function countsAsSent(r: DeliveryResult): boolean {
-  if (!nothingDelivered(r)) return true
-  return !r.whatsapp.ok && r.whatsapp.reason === "dev_mode"
-}
-
-/**
  * Explica em português por que nada saiu — para mostrar ao atendente em vez de
  * um "enviado!" falso. Retorna null quando algo foi entregue.
  */

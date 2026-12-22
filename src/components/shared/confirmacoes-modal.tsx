@@ -339,7 +339,7 @@ export function ConfirmacoesModal({
   const handleSend = () =>
     start(async () => {
       try {
-        const { delivered, confirmed, problema } = await sendConfirmationsBatchAction(
+        const { delivered, problema } = await sendConfirmationsBatchAction(
           selectedItems.map(i => ({
             key:      i.key,
             lessonId: i.lessonId,
@@ -354,7 +354,6 @@ export function ConfirmacoesModal({
           toast.warning(problema)
         } else {
           const partes = [`${delivered} mensagem${delivered !== 1 ? "ns" : ""} entregue${delivered !== 1 ? "s" : ""}`]
-          if (confirmed > 0) partes.push(`${confirmed} aula${confirmed !== 1 ? "s" : ""} confirmada${confirmed !== 1 ? "s" : ""}`)
           if (delivered < selectedItems.length) {
             partes.push(`${selectedItems.length - delivered} não saíram`)
           }

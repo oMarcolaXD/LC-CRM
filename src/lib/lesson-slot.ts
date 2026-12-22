@@ -49,3 +49,18 @@ export function nomeDaAula(l: LessonSlot): string {
   if (l.lessonType === "COMPROMISSO") return l.title ?? "Compromisso"
   return listaDeNomes([l.studentName, ...(l.groupMates ?? [])].filter(Boolean)) || "Aluno"
 }
+
+/** "Dupla" · "Grupo", ou null quando a aula é de um aluno só (ou não é aula de alunos). */
+export function duplaOuGrupo(l: LessonSlot): "Dupla" | "Grupo" | null {
+  if (l.lessonType === "AULAO" || l.lessonType === "COMPROMISSO" || l.groupMates.length === 0) return null
+  return l.groupMates.length === 1 ? "Dupla" : "Grupo"
+}
+
+/** Nome curto para o quadradinho da agenda: "Larissa C." ou, em dupla e grupo, "Larissa e Amanda". */
+export function nomeNaAgenda(l: LessonSlot): string {
+  if (l.lessonType === "AULAO" || l.lessonType === "COMPROMISSO") return nomeDaAula(l)
+  const primeiro = (nome: string) => nome.trim().split(/\s+/)[0]
+  if (duplaOuGrupo(l)) return listaDeNomes([l.studentName, ...l.groupMates].map(primeiro))
+  const [nome, sobrenome] = l.studentName.trim().split(/\s+/)
+  return sobrenome ? `${nome} ${sobrenome[0]}.` : nome
+}

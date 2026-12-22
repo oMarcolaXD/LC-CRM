@@ -49,6 +49,7 @@ import { parseBrazilDateTime }      from "@/lib/datetime"
 import { mensagemDeErro } from "@/lib/error-message"
 import { ouFalhe } from "@/lib/action-result"
 import { somaAulas, aulasDe, fmtAulas, labelAulas } from "@/lib/lessons"
+import { duplaOuGrupo, nomeNaAgenda } from "@/lib/lesson-slot"
 import { SearchSelect } from "@/components/shared/search-list"
 
 // ─── Constantes de layout ────────────────────────────────────────────────────
@@ -273,7 +274,7 @@ function LessonDetailModal({
             {lesson.isGroupLesson && (
               <span className="text-xs px-2 py-0.5 rounded-full font-semibold bg-primary/10 text-primary flex items-center gap-1">
                 <Users className="w-3 h-3" />
-                Grupo · {lesson.groupSize ?? lesson.groupMates.length + 1} alunos
+                {duplaOuGrupo(lesson) ?? "Grupo"} · {lesson.groupSize ?? lesson.groupMates.length + 1} alunos
               </span>
             )}
           </div>
@@ -1057,13 +1058,12 @@ function LessonBlock({
           </div>
         </div>
         <p className="text-[12px] font-semibold leading-tight truncate">
-          {lesson.studentName.split(" ")[0]}
-          {lesson.studentName.split(" ").length > 1 && (
-            <span className="opacity-80"> {lesson.studentName.split(" ")[1]?.[0]}.</span>
-          )}
+          {nomeNaAgenda(lesson)}
         </p>
         {height >= 40 && (
-          <p className="text-[10px] leading-tight truncate opacity-85">{lesson.subjectName}</p>
+          <p className="text-[10px] leading-tight truncate opacity-85">
+            {[duplaOuGrupo(lesson), lesson.subjectName].filter(Boolean).join(" · ")}
+          </p>
         )}
       </div>
     </div>
@@ -2410,7 +2410,7 @@ export function AgendaGrid({
                               className={`w-full text-left rounded px-1.5 py-0.5 text-[10px] font-medium truncate transition-opacity hover:opacity-80 ${bg} ${txtCls} ${!inMonth ? "opacity-40" : ""}`}
                               onClick={e => { e.stopPropagation(); setSelectedLesson(lesson) }}
                             >
-                              {lesson.time} {lesson.studentName.split(" ")[0]}
+                              {lesson.time} {duplaOuGrupo(lesson) || !lesson.studentName ? nomeNaAgenda(lesson) : lesson.studentName.split(" ")[0]}
                             </button>
                           )
                         })}
@@ -2514,13 +2514,10 @@ export function AgendaGrid({
                             >
                               <p className="text-[11px] font-bold">{lesson.time}</p>
                               <p className="text-[11px] font-semibold truncate">
-                                {lesson.studentName.split(" ")[0]}
-                                {lesson.studentName.split(" ")[1] && (
-                                  <span className="opacity-80"> {lesson.studentName.split(" ")[1][0]}.</span>
-                                )}
+                                {nomeNaAgenda(lesson)}
                               </p>
                               <p className="text-[9px] opacity-75 truncate">
-                                {tName.split(" ")[0]} · {lesson.subjectName}
+                                {[tName.split(" ")[0], duplaOuGrupo(lesson), lesson.subjectName].filter(Boolean).join(" · ")}
                               </p>
                             </button>
                           )
@@ -2943,7 +2940,7 @@ export function AgendaGrid({
           style={{ left: mouseArraste.x + 12, top: mouseArraste.y + 12 }}
           className="pointer-events-none fixed z-[100] rounded-lg border-2 border-primary bg-background px-2.5 py-1.5 text-xs shadow-xl"
         >
-          <p className="font-semibold">{arrastando.studentName || arrastando.title} · {arrastando.subjectName}</p>
+          <p className="font-semibold">{nomeNaAgenda(arrastando)} · {arrastando.subjectName}</p>
           <p className="text-primary font-medium">
             {alvoArraste
               ? `→ ${effectiveTeachers.find((t) => t.id === alvoArraste.teacherId)?.name.split(" ")[0] ?? ""} às ${hhmm(alvoArraste.startMin)}`
