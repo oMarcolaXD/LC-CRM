@@ -1,5 +1,7 @@
 "use client"
 
+import { confirmarFeriado } from "@/lib/feriados"
+import { SeloFeriado } from "@/components/shared/feriado"
 import { useState, useTransition } from "react"
 import { Button }     from "@/components/ui/button"
 import { Checkbox }   from "@/components/ui/checkbox"
@@ -60,6 +62,7 @@ export function RequestsClient({ groups }: RequestsClientProps) {
 
   function handleBulkApprove() {
     const ids = Array.from(selected)
+    if (!confirmarFeriado(groups.filter((g) => g.requests.some((r) => selected.has(r.id))).map((g) => g.dateKey))) return
     startBulkTrans(async () => {
       try {
         const result = await bulkApproveRequestsAction(ids)
@@ -135,6 +138,7 @@ export function RequestsClient({ groups }: RequestsClientProps) {
         <div key={group.dateKey} className="space-y-2">
           <p className="text-xs font-semibold text-muted-foreground uppercase tracking-wide px-1">
             {group.label}
+            <SeloFeriado dia={group.dateKey} className="ml-2 normal-case" />
           </p>
           {group.requests.map((r) => (
             <RequestCard

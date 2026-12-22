@@ -1,5 +1,7 @@
 "use client"
 
+import { confirmarFeriado } from "@/lib/feriados"
+import { NotaFeriado, SeloFeriado } from "@/components/shared/feriado"
 import type { ParticipanteSlot } from "@/lib/lesson-slot"
 import { useState, useTransition, useEffect, useRef } from "react"
 import { usePathname } from "next/navigation"
@@ -559,6 +561,7 @@ function QuickScheduleModal({
         toast.error("Preencha todos os campos obrigatórios")
         return
       }
+      if (!confirmarFeriado(date)) return
       try {
         ouFalhe(await createLessonDirectAction({
           teacherId: schedule.teacherId,
@@ -610,6 +613,7 @@ function QuickScheduleModal({
             <p className="text-muted-foreground text-xs">
               {schedule.time} · {format(parseISO(date), "dd/MM/yyyy")}
             </p>
+            <NotaFeriado dias={date} />
           </div>
 
           <div>
@@ -1265,6 +1269,7 @@ function MoverAulaDialog({
   const nomeAluno = lesson.studentName || lesson.title || "Aula"
 
   function mover() {
+    if (!confirmarFeriado(date)) return
     start(async () => {
       try {
         ouFalhe(await moverAulaAction({
@@ -1293,6 +1298,7 @@ function MoverAulaDialog({
             <p>
               Para: <strong>{teacherPara.name}</strong> às <strong>{hhmm(startMin)}</strong>
             </p>
+            <NotaFeriado dias={date} />
           </div>
 
           <div>
@@ -1364,6 +1370,7 @@ function PendingApprovalModal({
   const hasConflict = !!conflictingLesson
 
   const approve = () => start(async () => {
+    if (!confirmarFeriado(req.date)) return
     try {
       ouFalhe(await approveRequestAction(req.id, modality, showLocationToggle ? teacherOnsite : undefined))
       toast.success(`Aula ${modality === "ONLINE" ? "online" : "presencial"} confirmada`)
@@ -1416,6 +1423,7 @@ function PendingApprovalModal({
               <p className="font-semibold text-[13px] leading-snug flex items-center gap-1.5">
                 <Clock className="w-3.5 h-3.5 text-muted-foreground shrink-0" /> {req.time}
               </p>
+              <NotaFeriado dias={req.date} />
             </div>
             <div className="col-span-2">
               <p className="text-[11px] font-semibold text-muted-foreground uppercase tracking-widest mb-1">Pedido pelo aluno</p>
@@ -2218,6 +2226,7 @@ export function AgendaGrid({
                 <p className="text-sm font-semibold" title={format(parsed, "EEEE, dd 'de' MMMM", { locale: ptBR })}>
                   {format(parsed, "EEE, dd/MM", { locale: ptBR })}
                 </p>
+                <SeloFeriado dia={curDate} className="text-[11px]" />
                 {today && (
                   <span className="text-[11px] bg-primary text-white px-2 py-0.5 rounded-full font-medium">Hoje</span>
                 )}
@@ -2389,6 +2398,8 @@ export function AgendaGrid({
                         </div>
                       </div>
 
+                      {inMonth && <SeloFeriado dia={dayStr} className="mx-1 mb-0.5 self-start" />}
+
                       {/* Pills de aula */}
                       <div className="flex-1 px-1 pb-1.5 space-y-0.5">
                         {visible.map(lesson => {
@@ -2467,6 +2478,7 @@ export function AgendaGrid({
                       <p className={`text-2xl font-bold leading-tight ${isCurrentDay ? "text-primary" : ""}`}>
                         {format(day, "d")}
                       </p>
+                      <SeloFeriado dia={dayStr} />
                       <span className={`inline-flex items-center gap-0.5 text-[9px] px-1.5 py-0.5 rounded-full mt-0.5 font-medium ${
                         dayLessons.length > 0
                           ? "bg-primary/15 text-primary"

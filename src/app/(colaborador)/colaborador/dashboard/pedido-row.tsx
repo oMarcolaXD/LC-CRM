@@ -1,5 +1,7 @@
 "use client"
 
+import { confirmarFeriado } from "@/lib/feriados"
+import { SeloFeriado } from "@/components/shared/feriado"
 import { useState, useTransition }  from "react"
 import { toast }                    from "sonner"
 import { approveRequestAction, rejectRequestAction } from "@/lib/actions/lesson-request"
@@ -34,6 +36,7 @@ export function PedidoRow({
     teacherMode === "ONLINE_ONLY" ? "ONLINE" : modality
   )
 
+  const dia     = format(new Date(preferredAt), "yyyy-MM-dd")
   const dateStr = format(new Date(preferredAt), "dd/MM (EEE) · HH:mm", { locale: ptBR })
 
   const haLabel =
@@ -51,6 +54,7 @@ export function PedidoRow({
                        { background: "var(--hover)",       color: "var(--subtle)"   }
 
   function handleApprove() {
+    if (!confirmarFeriado(dia)) return
     startApprove(async () => {
       try {
         ouFalhe(await approveRequestAction(id, mod))
@@ -103,6 +107,7 @@ export function PedidoRow({
           <span style={{ color: "var(--text-2)" }}>{teacherName}</span>
           {" · "}
           <span className="font-mono" style={{ color: "var(--text-2)" }}>{dateStr}</span>
+          <SeloFeriado dia={dia} className="ml-1.5" />
           {notes && (
             <span className="ml-2" style={{ color: "var(--subtle)" }}>
               &ldquo;{notes.slice(0, 40)}{notes.length > 40 ? "…" : ""}&rdquo;

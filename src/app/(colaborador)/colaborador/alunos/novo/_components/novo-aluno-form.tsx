@@ -17,6 +17,8 @@ import {
 import { GRADES } from "@/lib/constants/grades"
 import { ETEC_TAG, ETEC_TURMAS, anoEtecPadrao } from "@/lib/constants/student-tags"
 import { EtecTurmaField } from "@/components/shared/etec-field"
+import { AvisoAlunoRepetido } from "@/components/shared/aviso-aluno-repetido"
+import { ResponsavelNovo } from "@/components/shared/responsavel-novo"
 
 interface Teacher { id: string; name: string }
 interface Subject { id: string; name: string }
@@ -94,6 +96,7 @@ export function NovoAlunoForm({
                   onChange={e => setStudentName(e.target.value)}
                   required
                 />
+                <AvisoAlunoRepetido />
               </div>
               <div className="space-y-2">
                 <Label htmlFor="email">E-mail</Label>
@@ -207,6 +210,7 @@ export function NovoAlunoForm({
             </CardTitle>
           </CardHeader>
           <CardContent className="space-y-4">
+            <ResponsavelNovo campos={{ nome: "guardianName", telefone: "guardianPhone", email: "guardianEmail" }}>
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
               <div className="space-y-2">
                 <Label htmlFor="guardianName">Nome do responsável *</Label>
@@ -226,6 +230,7 @@ export function NovoAlunoForm({
             <p className="text-xs text-muted-foreground">
               O responsável usa este e-mail para acessar o sistema e acompanhar o aluno. Um perfil será criado e vinculado automaticamente.
             </p>
+            </ResponsavelNovo>
           </CardContent>
         </Card>
 

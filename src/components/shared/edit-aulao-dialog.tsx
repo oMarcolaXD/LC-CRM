@@ -1,5 +1,7 @@
 "use client"
 
+import { confirmarFeriado } from "@/lib/feriados"
+import { NotaFeriado } from "@/components/shared/feriado"
 import { aulaCursinho } from "@/lib/constants/student-tags"
 import { useEffect, useState, useTransition } from "react"
 import {
@@ -126,6 +128,7 @@ export function EditAulaoDialog({ open, onClose, aulao, teachers }: Props) {
       return
     }
 
+    if (date !== aulao.date && !confirmarFeriado(date)) return
     start(async () => {
       try {
         const r = ouFalhe(await updateAulaoAction({
@@ -230,6 +233,7 @@ export function EditAulaoDialog({ open, onClose, aulao, teachers }: Props) {
             <div>
               <label className="text-xs font-medium">Data <span className="text-destructive">*</span></label>
               <input type="date" value={date} onChange={e => setDate(e.target.value)} className={inputClass} />
+              <NotaFeriado dias={date} />
             </div>
             <div>
               <label className="text-xs font-medium">Horário <span className="text-destructive">*</span></label>

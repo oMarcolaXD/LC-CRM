@@ -1,5 +1,6 @@
 "use client"
 
+import { confirmarFeriado } from "@/lib/feriados"
 import { aulaCursinho } from "@/lib/constants/student-tags"
 import { useState, useTransition } from "react"
 import {
@@ -196,6 +197,7 @@ export function AulaoDetailClient({
   }
 
   function reactivate() {
+    if (!confirmarFeriado(aulao.date)) return
     start(async () => {
       try {
         ouFalhe(await reactivateAulaoAction(aulao.id))

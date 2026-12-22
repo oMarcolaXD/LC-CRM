@@ -1,5 +1,7 @@
 "use client"
 
+import { confirmarFeriado } from "@/lib/feriados"
+import { NotaFeriado } from "@/components/shared/feriado"
 import { useState, useEffect, useTransition } from "react"
 import { useRouter } from "next/navigation"
 import { toast }     from "sonner"
@@ -179,6 +181,7 @@ function RescheduleDialog({
 
   function submit() {
     if (!date || !slot) { toast.error("Escolha uma nova data e horário"); return }
+    if (!confirmarFeriado(date)) return
     start(async () => {
       try {
         await guardianRescheduleLessonAction(lessonId, date, slot)
@@ -234,6 +237,7 @@ function RescheduleDialog({
           </div>
 
           {/* Horários */}
+          <NotaFeriado dias={date} />
           {date && (
             <div className="space-y-1.5">
               <p className="text-xs font-medium">Novo horário</p>

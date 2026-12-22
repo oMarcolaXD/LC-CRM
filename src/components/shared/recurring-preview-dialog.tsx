@@ -1,5 +1,7 @@
 "use client"
 
+import { confirmarFeriado } from "@/lib/feriados"
+import { SeloFeriado } from "@/components/shared/feriado"
 import { useCallback, useEffect, useState, useTransition } from "react"
 import {
   AlertTriangle, CalendarClock, Check, Loader2, RefreshCw, Trash2, Wallet, History, Users,
@@ -139,7 +141,7 @@ export function RecurringPreviewDialog({ params, label, onClose, onCreated }: Pr
   }
 
   function confirm() {
-    if (!params) return
+    if (!params || !confirmarFeriado(slots.map(s => s.date))) return
     startSave(async () => {
       try {
         const result = ouFalhe(await createRecurringLessonsAction({
@@ -274,6 +276,8 @@ export function RecurringPreviewDialog({ params, label, onClose, onCreated }: Pr
                       ) : (
                         <span className="flex-1 font-medium text-foreground">{evaluated!.label}</span>
                       )}
+
+                      <SeloFeriado dia={row.date} className="shrink-0" />
 
                       {style && (
                         <span className={`shrink-0 rounded px-1.5 py-0.5 font-medium ${style.chip}`}>

@@ -1,5 +1,7 @@
 "use client"
 
+import { confirmarFeriado } from "@/lib/feriados"
+import { NotaFeriado } from "@/components/shared/feriado"
 import { useState, useTransition } from "react"
 import { useRouter } from "next/navigation"
 import { format }    from "date-fns"
@@ -212,6 +214,7 @@ function EncontroExtraDialog({
   const [pending, start] = useTransition()
 
   function salvar() {
+    if (!confirmarFeriado(date)) return
     start(async () => {
       try {
         ouFalhe(await addCourseLessonAction({ courseId, date, time }))
@@ -241,6 +244,7 @@ function EncontroExtraDialog({
           <div className="space-y-1.5">
             <Label className="text-xs">Data</Label>
             <Input type="date" value={date} onChange={e => setDate(e.target.value)} className="h-9" />
+            <NotaFeriado dias={date} />
           </div>
           <div className="space-y-1.5">
             <Label className="text-xs">Horário</Label>

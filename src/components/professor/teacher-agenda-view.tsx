@@ -1,5 +1,6 @@
 "use client"
 
+import { SeloFeriado } from "@/components/shared/feriado"
 import React, { useState } from "react"
 import { format } from "date-fns"
 import { ptBR } from "date-fns/locale"
@@ -137,6 +138,7 @@ export function TeacherAgendaView({ lessons, calendarToken, baseUrl }: Props) {
                           <p className="text-xs text-muted-foreground">
                             {lesson.subject.name} · {lesson.modality === "ONLINE" ? "Online" : "Presencial"}
                           </p>
+                          <SeloFeriado dia={format(new Date(lesson.scheduledAt), "yyyy-MM-dd")} className="mt-1" />
                         </div>
                       </div>
                       <div className="flex items-center gap-2 shrink-0">

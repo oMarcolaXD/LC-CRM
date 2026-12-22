@@ -1,5 +1,7 @@
 "use client"
 
+import { confirmarFeriado } from "@/lib/feriados"
+import { NotaFeriado } from "@/components/shared/feriado"
 import { useState, useEffect, useMemo } from "react"
 import { SubmitButton }  from "@/components/ui/submit-button"
 import { Label }    from "@/components/ui/label"
@@ -140,7 +142,7 @@ export function BookingForm({
   const noAvailability  = teacherId && !loading && availDates.length === 0
 
   return (
-    <form action={requestLessonAction} className="space-y-6">
+    <form action={requestLessonAction} onSubmit={(e) => { if (!confirmarFeriado(selectedDate)) e.preventDefault() }} className="space-y-6">
       {error && (
         <div className="flex items-center gap-2 text-sm text-destructive bg-destructive/10 px-4 py-3 rounded-lg">
           <AlertCircle className="w-4 h-4 shrink-0" />
@@ -285,6 +287,7 @@ export function BookingForm({
                   )
                 })}
               </div>
+              <NotaFeriado dias={weekDays.map((d) => format(d, "yyyy-MM-dd"))} />
             </>
           )}
         </div>

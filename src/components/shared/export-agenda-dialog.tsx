@@ -1,5 +1,6 @@
 "use client"
 
+import { feriadoDe, rotuloFeriado } from "@/lib/feriados"
 import { useEffect, useState } from "react"
 import { Printer, Copy, FileText, Users, User, Check, MessageSquare } from "lucide-react"
 import {
@@ -262,7 +263,9 @@ export function ExportAgendaDialog({
   const [linhasAulao, setLinhasAulao] = useState(10)
 
   const parsedDate = parseISO(dateStr)
+  const feriado       = feriadoDe(format(parsedDate, "yyyy-MM-dd"))
   const formattedDate = format(parsedDate, "EEEE, dd 'de' MMMM 'de' yyyy", { locale: ptBR })
+    + (feriado ? ` · ${rotuloFeriado(feriado)}` : "")
   const formattedDateShort = format(parsedDate, "dd/MM/yyyy")
 
   // Filtra apenas aulas ativas (exclui canceladas por padrão)

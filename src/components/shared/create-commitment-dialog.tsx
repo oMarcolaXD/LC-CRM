@@ -1,5 +1,6 @@
 "use client"
 
+import { NotaFeriado } from "@/components/shared/feriado"
 import { useState, useTransition } from "react"
 import {
   Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter,
@@ -142,6 +143,7 @@ export function CreateCommitmentDialog({ open, onClose, teachers, defaultDate }:
               <label className="text-xs font-medium">Data <span className="text-destructive">*</span></label>
               <input type="date" value={date} onChange={e => setDate(e.target.value)}
                 className="mt-1 w-full rounded-lg border border-input bg-background px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-primary/30" />
+              <NotaFeriado dias={date} />
             </div>
             <div>
               <label className="text-xs font-medium">Horário <span className="text-destructive">*</span></label>

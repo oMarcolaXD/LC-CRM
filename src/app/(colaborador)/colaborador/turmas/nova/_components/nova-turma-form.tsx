@@ -1,5 +1,7 @@
 "use client"
 
+import { confirmarFeriado } from "@/lib/feriados"
+import { NotaFeriado } from "@/components/shared/feriado"
 import { useState, useMemo, useTransition } from "react"
 import { useRouter }   from "next/navigation"
 import Link            from "next/link"
@@ -94,6 +96,7 @@ export function NovaTurmaForm({
       toast.error(`Nenhum ${WEEKDAY_LABELS[Number(weekday)]} cai nesse período`)
       return
     }
+    if (!confirmarFeriado(encontros.map(d => format(d, "yyyy-MM-dd")))) return
 
     start(async () => {
       try {
@@ -258,6 +261,8 @@ export function NovaTurmaForm({
                 <Input id="endDate" type="date" value={endDate} onChange={e => setEndDate(e.target.value)} />
               </div>
             </div>
+
+            <NotaFeriado dias={encontros.map(d => format(d, "yyyy-MM-dd"))} />
 
             {startDate && endDate && (
               <div className={`flex items-start gap-2.5 rounded-lg px-3 py-2.5 text-xs ${

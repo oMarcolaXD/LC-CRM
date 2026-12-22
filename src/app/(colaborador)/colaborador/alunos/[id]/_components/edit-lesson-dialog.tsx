@@ -1,5 +1,7 @@
 "use client"
 
+import { confirmarFeriado } from "@/lib/feriados"
+import { NotaFeriado } from "@/components/shared/feriado"
 import { useState, useTransition } from "react"
 import { useRouter }  from "next/navigation"
 import { toast }      from "sonner"
@@ -111,6 +113,8 @@ export function EditLessonDialog({ lesson, studentId, teachers }: Props) {
       toast.error("Preencha data, professor e matéria")
       return
     }
+    // Só pergunta se a data mudou: corrigir outro campo não é marcar aula
+    if (date !== lesson.date && !confirmarFeriado(date)) return
     start(async () => {
       try {
         const r = ouFalhe(await updateLessonDirectAction({
@@ -229,6 +233,7 @@ export function EditLessonDialog({ lesson, studentId, teachers }: Props) {
               <div className="space-y-1.5">
                 <Label className="text-xs">Data *</Label>
                 <Input type="date" value={date} onChange={e => setDate(e.target.value)} className="h-9" />
+                <NotaFeriado dias={date} />
               </div>
               <div className="space-y-1.5">
                 <Label className="text-xs">Horário</Label>

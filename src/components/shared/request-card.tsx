@@ -1,5 +1,7 @@
 "use client"
 
+import { confirmarFeriado } from "@/lib/feriados"
+import { SeloFeriado } from "@/components/shared/feriado"
 import { useState, useTransition }  from "react"
 import Link                          from "next/link"
 import { Button }                    from "@/components/ui/button"
@@ -66,7 +68,10 @@ export function RequestCard({
   const noPackage         = packageExpired === true
   const lowBalance        = !noPackage && remainingLessons != null && remainingLessons <= 2
 
+  const dia = format(preferredAt, "yyyy-MM-dd")
+
   function handleApprove() {
+    if (!confirmarFeriado(dia)) return
     startTransition(async () => {
       try {
         const onsiteOverride = showLocationToggle ? teacherOnsite : undefined
@@ -97,6 +102,8 @@ export function RequestCard({
         noPackage     ? "border-orange-400/50 bg-orange-50/30" :
         "border-border"
       }`}>
+
+        <SeloFeriado dia={dia} className="self-start" />
 
         {/* Alertas */}
         {(hasConflict || outOfSchedule || noPackage) && (

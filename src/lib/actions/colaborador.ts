@@ -1,5 +1,8 @@
 "use server"
 
+import { palavrasDoNome } from "@/lib/responsaveis"
+import { buscarAlunosExistentes, impedeNovoAluno } from "@/lib/aluno-existente"
+import { buscarResponsaveisExistentes, impedeNovoResponsavel } from "@/lib/responsavel-existente"
 import { prisma }            from "@/lib/prisma"
 import type { Prisma }       from "@prisma/client"
 import { auth }              from "@/lib/auth"
@@ -78,9 +81,17 @@ const newStudentSchema = z.object({
   password:      z.string().min(6, "Senha deve ter no mínimo 6 caracteres").optional().or(z.literal("")),
   grade:         z.string().optional(),
   school:        z.string().optional(),
-  guardianName:  z.string().min(3, "Nome do responsável é obrigatório"),
-  guardianPhone: z.string().min(1, "WhatsApp do responsável é obrigatório"),
-  guardianEmail: z.string().email("E-mail do responsável inválido"),
+  // Vinculado a um responsável que já existe: os campos dele não vêm no envio
+  vincularGuardianId: z.string().optional(),
+  guardianName:  z.string().optional(),
+  guardianPhone: z.string().optional(),
+  guardianEmail: z.string().optional(),
+}).superRefine((d, ctx) => {
+  if (d.vincularGuardianId) return
+  const erro = (message: string) => ctx.addIssue({ code: "custom", message })
+  if ((d.guardianName ?? "").trim().length < 3) erro("Nome do responsável é obrigatório")
+  else if (!d.guardianPhone) erro("WhatsApp do responsável é obrigatório")
+  else if (!z.string().email().safeParse(d.guardianEmail).success) erro("E-mail do responsável inválido")
 })
 
 export async function createStudentWithGuardianAction(formData: FormData) {
@@ -94,7 +105,17 @@ export async function createStudentWithGuardianAction(formData: FormData) {
   }
 
   const { name, email, grade, school,
-          guardianName, guardianPhone, guardianEmail } = parsed.data
+          vincularGuardianId, guardianName, guardianPhone, guardianEmail } = parsed.data
+
+  const alunoRepetido = await impedeNovoAluno(prisma, {
+    nome: name, guardianId: vincularGuardianId, telefones: [guardianPhone], emails: [guardianEmail],
+  }, formData.get("outroAluno") === "on")
+  if (alunoRepetido) redirect(`/colaborador/alunos/novo?error=${encodeURIComponent(alunoRepetido)}`)
+
+  const impedimento = vincularGuardianId
+    ? (await prisma.guardian.count({ where: { id: vincularGuardianId } })) === 0 ? "Responsável não encontrado. Escolha de novo." : null
+    : await impedeNovoResponsavel(prisma, { telefone: guardianPhone, email: guardianEmail })
+  if (impedimento) redirect(`/colaborador/alunos/novo?error=${encodeURIComponent(impedimento)}`)
 
   // E-mail do aluno é opcional — normaliza vazio para null (login fica pelo responsável)
   const studentEmail = email && email.trim() ? email.trim() : null
@@ -169,21 +190,14 @@ export async function createStudentWithGuardianAction(formData: FormData) {
       data: { name, email: studentEmail, password: hashed, role: "STUDENT", active: !inactive },
     })
 
-    let guardianId: string | undefined
+    let guardianId = vincularGuardianId || undefined
 
-    if (guardianName) {
-      const existingGuardian = await tx.user.findUnique({ where: { email: guardianEmail } })
-
-      if (existingGuardian) {
-        const g = await tx.guardian.findUnique({ where: { userId: existingGuardian.id } })
-        if (g) guardianId = g.id
-      } else {
-        const gUser = await tx.user.create({
-          data: { name: guardianName, email: guardianEmail, password: gPass, phone: guardianPhone, role: "GUARDIAN" },
-        })
-        const g = await tx.guardian.create({ data: { userId: gUser.id } })
-        guardianId = g.id
-      }
+    if (!guardianId && guardianName) {
+      const gUser = await tx.user.create({
+        data: { name: guardianName, email: guardianEmail, password: gPass, phone: guardianPhone, role: "GUARDIAN" },
+      })
+      const g = await tx.guardian.create({ data: { userId: gUser.id } })
+      guardianId = g.id
     }
 
     const student = await tx.student.create({
@@ -294,6 +308,8 @@ export type ImportResult = {
   errors: { row: number; email: string; reason: string }[]
 }
 
+const EMAIL_RESP_EM_USO = "O e-mail do responsável já é de outra pessoa que não é responsável"
+
 export async function importStudentsAction(rows: unknown[]): Promise<ImportResult> {
   await requireCollaboratorOrAdmin()
 
@@ -321,6 +337,14 @@ export async function importStudentsAction(rows: unknown[]): Promise<ImportResul
       continue
     }
 
+    // Na planilha não dá para perguntar: só barra quando é certeza. Nome igual
+    // sem o mesmo contato entra, e aparece em "Conferir responsáveis".
+    const [igual] = await buscarAlunosExistentes(prisma, { nome, telefones: [telefoneResponsavel], emails: [emailResponsavel] })
+    if (igual?.certo) {
+      result.errors.push({ row: i + 2, email, reason: `Aluno já existe: ${igual.nome} (R.A. ${igual.ra})` })
+      continue
+    }
+
     try {
       const hashed = await bcrypt.hash(senha, 12)
 
@@ -333,14 +357,19 @@ export async function importStudentsAction(rows: unknown[]): Promise<ImportResul
         if (nomeResponsavel) {
           const gEmail = emailResponsavel || `resp.${Date.now()}@interno.lcasa`
           const gPass  = await bcrypt.hash(`Resp@${Math.random().toString(36).slice(2, 8)}`, 12)
-          const existingG = emailResponsavel
-            ? await tx.user.findUnique({ where: { email: emailResponsavel } })
-            : null
+          // Irmãos na mesma planilha (ou já cadastrados): e-mail igual, ou telefone
+          // igual com o mesmo primeiro nome, é a mesma pessoa. Telefone igual com
+          // outro nome pode ser o casal: cria, e "Conferir responsáveis" mostra.
+          const primeiro = palavrasDoNome(nomeResponsavel)[0]
+          const [mesma] = (await buscarResponsaveisExistentes(tx, { telefone: telefoneResponsavel, email: emailResponsavel }))
+            .filter((g) => g.motivo.includes("e-mail") || palavrasDoNome(g.nome)[0] === primeiro)
 
-          if (existingG) {
-            const g = await tx.guardian.findUnique({ where: { userId: existingG.id } })
-            if (g) guardianId = g.id
+          if (mesma) {
+            guardianId = mesma.id
           } else {
+            if (emailResponsavel && await tx.user.findUnique({ where: { email: emailResponsavel }, select: { id: true } })) {
+              throw new Error(EMAIL_RESP_EM_USO)
+            }
             const gUser = await tx.user.create({
               data: { name: nomeResponsavel, email: gEmail, password: gPass, phone: telefoneResponsavel, role: "GUARDIAN" },
             })
@@ -362,8 +391,9 @@ export async function importStudentsAction(rows: unknown[]): Promise<ImportResul
       })
 
       result.success++
-    } catch {
-      result.errors.push({ row: i + 2, email, reason: "Erro interno ao cadastrar" })
+    } catch (e) {
+      const emUso = e instanceof Error && e.message === EMAIL_RESP_EM_USO
+      result.errors.push({ row: i + 2, email, reason: emUso ? EMAIL_RESP_EM_USO : "Erro interno ao cadastrar" })
     }
   }
 

@@ -10,6 +10,8 @@ import { sendWelcomeEmail } from "@/lib/email"
 import { normalizeGrade } from "@/lib/constants/grades"
 import { tagsEtecDoFormulario } from "@/lib/constants/student-tags"
 import { gerarRA }        from "@/lib/ra"
+import { impedeNovoAluno } from "@/lib/aluno-existente"
+import { buscarResponsaveisExistentes, impedeNovoResponsavel } from "@/lib/responsavel-existente"
 import type { Role, EducationLevel, TeacherMode } from "@prisma/client"
 import { requireAdmin, requireCollaboratorOrAdmin } from "@/lib/guards"
 
@@ -119,6 +121,29 @@ export async function createUserAction(
     if (existsPhone) return { error: "Telefone já cadastrado" }
   }
 
+  // Aluno: mesmo nome e mesmo contato não cria; só o nome igual precisa de confirmação
+  if (role === "STUDENT") {
+    const impedimento = await impedeNovoAluno(prisma, {
+      nome: name,
+      guardianId: guardianMode === "existing" ? guardianId : guardianMode === "new" ? String(formData.get("vincularGuardianId") ?? "") : null,
+      telefones:  [guardianMode === "new" ? newGuardian_phone : null, guardianMode === "self" ? phone : null],
+      emails:     [guardianMode === "new" ? newGuardian_email : null],
+    }, formData.get("outroAluno") === "on")
+    if (impedimento) return { error: impedimento }
+  }
+
+  // Responsável: nunca criar de novo quem já existe
+  const vincularId = role === "STUDENT" && guardianMode === "new" ? String(formData.get("vincularGuardianId") ?? "") : ""
+  if (vincularId) {
+    if (await prisma.guardian.count({ where: { id: vincularId } }) === 0) return { error: "Responsável não encontrado. Escolha de novo." }
+  } else if (role === "STUDENT" && guardianMode === "new" && newGuardian_name?.trim()) {
+    const impedimento = await impedeNovoResponsavel(prisma, { telefone: newGuardian_phone, email: newGuardian_email })
+    if (impedimento) return { error: impedimento }
+  } else if (role === "GUARDIAN") {
+    const [igual] = await buscarResponsaveisExistentes(prisma, { telefone: phone, email })
+    if (igual) return { error: `Este responsável já existe: ${igual.nome} (${igual.motivo}).` }
+  }
+
   let generatedPassword: string | undefined
   let passwordToHash = rawPassword
   if (role === "STUDENT" && !rawPassword) {
@@ -138,7 +163,10 @@ export async function createUserAction(
       const tags = tagsEtecDoFormulario(formData)
       let resolvedGuardianId: string | undefined
 
-      if (guardianMode === "new" && newGuardian_name && newGuardian_name.trim()) {
+      if (vincularId) {
+        resolvedGuardianId = vincularId
+
+      } else if (guardianMode === "new" && newGuardian_name && newGuardian_name.trim()) {
         const gEmailNorm  = newGuardian_email && newGuardian_email.trim() ? newGuardian_email.trim() : undefined
         const gPhoneNorm  = newGuardian_phone ? newGuardian_phone.replace(/\D/g, "") : undefined
         const gPassword   = await bcrypt.hash(generateStudentPassword(), 12)

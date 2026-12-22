@@ -16,6 +16,8 @@ import { cn } from "@/lib/utils"
 import { GRADE_GROUPS, ADULT_GRADES, DEFAULT_GRADE } from "@/lib/constants/grades"
 import { ETEC_TAG, anoEtecPadrao } from "@/lib/constants/student-tags"
 import { EtecTurmaField } from "@/components/shared/etec-field"
+import { AvisoAlunoRepetido } from "@/components/shared/aviso-aluno-repetido"
+import { ResponsavelNovo } from "@/components/shared/responsavel-novo"
 import type { Role, TeacherMode } from "@prisma/client"
 
 // ─── Constants ────────────────────────────────────────────────────────────────
@@ -226,6 +228,7 @@ export function UserForm({
           <div className="space-y-1.5">
             <Label htmlFor="name">Nome completo *</Label>
             <Input id="name" name="name" defaultValue={defaultValues?.name} placeholder="Ex: João da Silva" required />
+            {!isEdit && role === "STUDENT" && <AvisoAlunoRepetido />}
           </div>
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
@@ -363,6 +366,7 @@ export function UserForm({
               {guardianMode === "new" && (
                 <div className="rounded-xl border border-border bg-muted/20 p-4 space-y-3">
                   <p className="text-xs font-semibold text-muted-foreground uppercase tracking-wide">Dados do novo responsável</p>
+                  <ResponsavelNovo campos={{ nome: "newGuardian_name", telefone: "newGuardian_phone", email: "newGuardian_email" }}>
                   <div className="space-y-1.5">
                     <Label htmlFor="newGuardian_name">Nome completo *</Label>
                     <Input id="newGuardian_name" name="newGuardian_name" placeholder="Ex: Maria da Silva" required />
@@ -387,6 +391,7 @@ export function UserForm({
                     </Label>
                     <Input id="newGuardian_relationship" name="newGuardian_relationship" placeholder="Ex: Mãe, Pai, Avó…" />
                   </div>
+                  </ResponsavelNovo>
                 </div>
               )}
 

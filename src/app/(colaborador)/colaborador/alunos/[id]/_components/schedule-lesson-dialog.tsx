@@ -1,5 +1,7 @@
 "use client"
 
+import { confirmarFeriado } from "@/lib/feriados"
+import { NotaFeriado } from "@/components/shared/feriado"
 import { useState, useTransition } from "react"
 import { useRouter }               from "next/navigation"
 import { format }                  from "date-fns"
@@ -120,6 +122,7 @@ export function ScheduleLessonDialog({ studentId, studentName, teachers, hasBala
       return
     }
 
+    if (!confirmarFeriado(date)) return
     start(async () => {
       try {
         if (isDuo) {
@@ -265,6 +268,7 @@ export function ScheduleLessonDialog({ studentId, studentName, teachers, hasBala
                   onChange={e => setDate(e.target.value)}
                   className="h-9"
                 />
+                <NotaFeriado dias={date} />
               </div>
               <div className="space-y-1.5">
                 <Label className="text-xs">Horário *</Label>

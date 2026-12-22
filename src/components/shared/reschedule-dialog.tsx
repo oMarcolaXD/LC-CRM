@@ -1,5 +1,7 @@
 "use client"
 
+import { confirmarFeriado } from "@/lib/feriados"
+import { NotaFeriado } from "@/components/shared/feriado"
 import { useState, useTransition } from "react"
 import {
   Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter,
@@ -40,7 +42,7 @@ export function RescheduleDialog({
   const showLocationToggle = modality === "ONLINE" && canSetPresencial
 
   function handleConfirm() {
-    if (!date || !time) return
+    if (!date || !time || !confirmarFeriado(date)) return
     startTransition(async () => {
       try {
         ouFalhe(await rescheduleAndApproveRequestAction(
@@ -72,6 +74,7 @@ export function RescheduleDialog({
                 onChange={(e) => setDate(e.target.value)}
                 className="h-8 text-sm"
               />
+              <NotaFeriado dias={date} />
             </div>
             <div className="space-y-1.5">
               <Label className="text-xs">Horário</Label>

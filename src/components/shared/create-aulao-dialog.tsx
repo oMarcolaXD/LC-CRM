@@ -1,5 +1,7 @@
 "use client"
 
+import { confirmarFeriado } from "@/lib/feriados"
+import { NotaFeriado } from "@/components/shared/feriado"
 import { useState, useTransition } from "react"
 import { useRouter } from "next/navigation"
 import {
@@ -12,7 +14,7 @@ import { toast }   from "sonner"
 import {
   Users, Loader2, MapPin, Wifi, Building2, Home, X, BookOpen,
 } from "lucide-react"
-import { addDays, endOfMonth, format, parseISO } from "date-fns"
+import { addDays, addMonths, addWeeks, endOfMonth, format, parseISO } from "date-fns"
 import { mensagemDeErro } from "@/lib/error-message"
 import { ouFalhe } from "@/lib/action-result"
 import { CURSINHO_AULAS } from "@/lib/constants/student-tags"
@@ -135,9 +137,24 @@ export function CreateAulaoDialog({ open, onClose, students, teachers, defaultDa
   const inicio      = primeiroMes > date ? primeiroMes : date
   const fim         = primeiroMes ? format(endOfMonth(new Date(anoMeses, Math.max(...meses) - 1, 1)), "yyyy-MM-dd") : recurrenceEndsAt
   const diasDoCurso: string[] = []
+  // Todas as datas que a repetição gera, para avisar dos feriados (mesma conta do servidor)
+  const diasDaSerie: string[] = []
   if (primeiroMes) {
     for (let d = parseISO(inicio); format(d, "yyyy-MM-dd") <= fim; d = addDays(d, 1)) {
       if (weekdays.includes(d.getDay()) && meses.includes(d.getMonth() + 1)) diasDoCurso.push(format(d, "yyyy-MM-dd"))
+    }
+  }
+  if (porMes) diasDaSerie.push(...diasDoCurso)
+  else if (!recurrence || !recurrenceEndsAt) diasDaSerie.push(date)
+  else if (variosDias) {
+    for (let d = parseISO(date), i = 0; format(d, "yyyy-MM-dd") <= fim && i < 731; d = addDays(d, 1), i++) {
+      if (weekdays.includes(d.getDay())) diasDaSerie.push(format(d, "yyyy-MM-dd"))
+    }
+  } else {
+    let d = parseISO(date)
+    for (let i = 0; i < 105 && format(d, "yyyy-MM-dd") <= fim; i++) {
+      diasDaSerie.push(format(d, "yyyy-MM-dd"))
+      d = recurrence === "WEEKLY" ? addWeeks(d, 1) : recurrence === "BIWEEKLY" ? addWeeks(d, 2) : addMonths(d, 1)
     }
   }
 
@@ -154,6 +171,8 @@ export function CreateAulaoDialog({ open, onClose, students, teachers, defaultDa
 
     if (variosDias && weekdays.length === 0) { toast.error("Escolha os dias da semana"); return }
     if (porMes && diasDoCurso.length === 0) { toast.error("Nenhuma aula cai nesses meses a partir da data escolhida"); return }
+
+    if (!confirmarFeriado(diasDaSerie)) return
 
     start(async () => {
       try {
@@ -380,7 +399,7 @@ export function CreateAulaoDialog({ open, onClose, students, teachers, defaultDa
               </div>
               <p className="mt-1.5 text-xs text-muted-foreground">
                 {diasDoCurso.length > 0
-                  ? `Vai criar ${diasDoCurso.length} aula${diasDoCurso.length > 1 ? "s" : ""}, de ${format(parseISO(diasDoCurso[0]), "dd/MM/yyyy")} a ${format(parseISO(diasDoCurso[diasDoCurso.length - 1]), "dd/MM/yyyy")}. Feriados não são pulados.`
+                  ? `Vai criar ${diasDoCurso.length} aula${diasDoCurso.length > 1 ? "s" : ""}, de ${format(parseISO(diasDoCurso[0]), "dd/MM/yyyy")} a ${format(parseISO(diasDoCurso[diasDoCurso.length - 1]), "dd/MM/yyyy")}.`
                   : "Escolha os dias e os meses. As aulas começam a partir da data lá de cima."}
               </p>
             </div>
@@ -401,6 +420,8 @@ export function CreateAulaoDialog({ open, onClose, students, teachers, defaultDa
               />
             </div>
           )}
+
+          <NotaFeriado dias={recurrence ? diasDaSerie : date} />
 
           {/* Capacidade */}
           {!etec && <div>

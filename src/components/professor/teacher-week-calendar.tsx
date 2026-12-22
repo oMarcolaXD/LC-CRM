@@ -1,5 +1,6 @@
 "use client"
 
+import { SeloFeriado } from "@/components/shared/feriado"
 import { useState } from "react"
 import {
   addWeeks, subWeeks, addDays, startOfWeek,
@@ -105,6 +106,7 @@ export function TeacherWeekCalendar({ lessons }: { lessons: CalendarLesson[] }) 
             <p className={cn("text-sm font-bold leading-tight", isToday(day) ? "text-primary" : "")}>
               {format(day, "dd")}
             </p>
+            <SeloFeriado dia={format(day, "yyyy-MM-dd")} className="mx-0.5" />
           </div>
         ))}
       </div>

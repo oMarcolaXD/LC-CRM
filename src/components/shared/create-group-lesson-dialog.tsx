@@ -1,5 +1,7 @@
 "use client"
 
+import { confirmarFeriado } from "@/lib/feriados"
+import { NotaFeriado } from "@/components/shared/feriado"
 import { useState, useTransition } from "react"
 import { useRouter } from "next/navigation"
 import {
@@ -96,6 +98,7 @@ export function CreateGroupLessonDialog({ open, onClose, students, teachers, def
       return
     }
 
+    if (!confirmarFeriado(date)) return
     start(async () => {
       try {
         ouFalhe(await createGroupLessonAction({
@@ -202,6 +205,7 @@ export function CreateGroupLessonDialog({ open, onClose, students, teachers, def
                 onChange={e => setDate(e.target.value)}
                 className="mt-1 w-full rounded-lg border border-input bg-background px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-primary/30"
               />
+              <NotaFeriado dias={date} />
             </div>
             <div>
               <label className="text-xs font-medium">
